@@ -130,7 +130,7 @@ test('suspicious-only branches are reported once and never changed', async () =>
   assert.equal(gh.refs.get('main'), c1);
   assert.equal(gh.pulls.length, 0);
   assert.equal(gh.issues.length, 1);
-  assert.match(gh.issues[0].body, /next\.config\.ts H-CONFIG-LONG-LINE.*Suspicious only/);
+  assert.match(gh.issues[0].body, /next\.config\.ts` H-CONFIG-LONG-LINE.*Suspicious only/);
   const c2 = gh.commit(c1, { 'README.md': 'x\n' });
   gh.refs.set('main', c2);
   await sweep(opts);
