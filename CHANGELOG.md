@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- AGENTS.md / CLAUDE.md for AI-assisted contributors; docs/install-with-ai.md, a prompt that makes an AI assistant install the guard in a repository.
+- This repository protects itself: own guard settings (only the maintainer may push to main), CODEOWNERS, CodeQL scanning, Dependabot for workflow actions, actions pinned to commit ids.
+
 ## 0.1.1 (2026-11-28)
 - Push mode no longer re-reads unchanged font files on every push (fewer API calls).
 - Reports say when a push was too large for GitHub to list every changed file.

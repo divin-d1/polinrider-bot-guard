@@ -41,6 +41,8 @@ The guard only moves branch pointers. It never rewrites, reverts or deletes comm
 
 ## Quick start (5 minutes)
 
+> **Using an AI coding assistant?** Paste [this prompt](docs/install-with-ai.md) into Claude Code, Cursor or Copilot and it sets everything up in a pull request.
+
 ### 1. Protect a repository on every push
 
 Add `.github/workflows/polinrider-guard.yml`:
@@ -157,6 +159,10 @@ They also run on every push in GitHub Actions (Node 22 and 24).
 - More families beyond PolinRider, using the same engine and rule format.
 - Rules for other ecosystems (PyPI, Go, Composer).
 - Signed rule releases so installations can verify updates.
+
+## Contributing with AI tools
+
+`AGENTS.md` (also loaded through `CLAUDE.md`) tells Claude, Cursor, Copilot and Codex the rules of this codebase: no dependencies, no live samples, how to add a detection, and which tests to run.
 
 ## Project layout
 

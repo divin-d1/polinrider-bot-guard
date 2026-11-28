@@ -1,0 +1,5 @@
+# Every change needs review from the maintainer. Rules and policy changes most of all.
+*                 @divin-d1
+/rules/           @divin-d1
+/src/core/policy.js @divin-d1
+/.github/         @divin-d1

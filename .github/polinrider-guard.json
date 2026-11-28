@@ -1,0 +1,7 @@
+{
+  "mode": "reset",
+  "protectedBranches": ["main"],
+  "authorizedPushers": ["divin-d1"],
+  "unauthorizedPush": "hold",
+  "mentionPusher": true
+}
