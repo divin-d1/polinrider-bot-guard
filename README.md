@@ -152,7 +152,7 @@ To report a new variant, open an issue with the commit id and the file names (ne
 
 ## Limits (read this)
 
-- **It reacts, it cannot block.** On GitHub's free plan nothing can refuse a push. Infected code exists on GitHub for the few seconds before the guard runs, and a preview deployment started in that window could still run it. That is why the **gate** belongs in every build. If you can, also use GitHub rulesets (paid plans) to block force-pushes.
+- **It reacts, it cannot block.** On GitHub's free plan nothing can refuse a push. Infected code exists on GitHub for the few seconds before the guard runs, and a preview deployment started in that window could still run it. That is why the **gate** belongs in every build. If you can, also add a GitHub ruleset (free for public repositories, paid plans for private ones): import [`.github/rulesets/protect-main.json`](.github/rulesets/protect-main.json) in Settings → Rules → Rulesets → New ruleset → Import a ruleset. It blocks force pushes and deletion of the default branch and requires a pull request with passing tests; then nothing can be pushed to it directly, by malware or anyone else. Edit the `required_status_checks` names to match your own CI jobs.
 - **It cannot clean the infected computer.** The report tells you which account pushed; that person's machine must be rebuilt and their tokens and sessions revoked from a clean device.
 - **It only sees GitHub.** Malware that never reaches a repository is out of scope.
 - **Very large repositories and pushes** are checked partly when GitHub truncates the file list (over 100,000 files) or the change list (over 300 files). Targeted files are always checked, and the report says so.

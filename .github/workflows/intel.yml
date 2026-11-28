@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  pull-requests: write
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -21,11 +22,21 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Test with the new list
         run: node --test test/*.test.js
-      - name: Commit the new list
+      # main is protected by a ruleset (pull requests only), so the update goes
+      # through a pull request on the intel/packages branch.
+      - name: Open a pull request with the new list
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet rules/packages.json; then echo "No change."; exit 0; fi
           git config user.name "polinrider-bot-guard"
           git config user.email "polinrider-bot-guard@users.noreply.github.com"
+          git switch -c intel/packages
           git add rules/packages.json
           git commit -m "intel: update malicious npm packages"
-          git push
+          git push --force origin intel/packages
+          gh pr view intel/packages --json state -q .state 2>/dev/null | grep -q OPEN \
+            || gh pr create --base main --head intel/packages \
+                 --title "intel: update malicious npm packages" \
+                 --body "Daily update from GitHub's malware advisories. Tests passed with the new list." \
+            || echo "::warning::Could not open the pull request. Allow it in Settings → Actions → General, or open it from the intel/packages branch."
