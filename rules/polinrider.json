@@ -1,0 +1,43 @@
+{
+  "$comment": "PolinRider indicators. Literal values are base64 so this file never matches itself or other scanners. Decode with: echo <value> | base64 -d. Sources: OpenSourceMalware PolinRider dossier, StepSecurity (Nov 2026), incident reports from users of this project.",
+  "version": "2026.11.27",
+  "family": "polinrider",
+  "signatures": [
+    { "id": "PR-SIG-001", "b64": "cm1jZWolb3RiJQ==", "note": "v1 marker" },
+    { "id": "PR-SIG-002", "b64": "XyRfMWU0Mg==", "note": "v1 decoder name" },
+    { "id": "PR-SIG-003", "b64": "Q290JTN0PXNodFA=", "note": "v2 marker" },
+    { "id": "PR-SIG-004", "b64": "aGVsbG9pcGJvdCEh", "note": "blockchain payload magic" },
+    { "id": "PR-SIG-005", "b64": "ZTliNTNhN2MtMjM0Mi00YjE1LWIwMmQtYmQ4YjhmNmEwM2Y5", "note": "StakingGame lure template id" },
+    { "id": "PR-SIG-006", "b64": "TEFTVF9DT01NSVRfREFURQ==", "note": "temp_auto_push.bat variable" }
+  ],
+  "signatureRegexes": [
+    { "id": "PR-RX-001", "b64": "Z2xvYmFsXFtccypbJyJdKCF8X1Z8cnxtKVsnIl1ccypcXVxzKj0=", "note": "global['!'|'_V'|'r'|'m'] = loader globals" }
+  ],
+  "domains": [
+    { "id": "PR-C2-001", "b64": "ZGVmYXVsdC1jb25maWd1cmF0aW9uLnZlcmNlbC5hcHA=" },
+    { "id": "PR-C2-002", "b64": "MjYwMTIwLnZlcmNlbC5hcHA=" },
+    { "id": "PR-C2-003", "b64": "dnNjb2RlLXNldHRpbmdzLWJvb3RzdHJhcC52ZXJjZWwuYXBw" },
+    { "id": "PR-C2-004", "b64": "dnNjb2RlLXNldHRpbmdzLWNvbmZpZy52ZXJjZWwuYXBw" },
+    { "id": "PR-C2-005", "b64": "dnNjb2RlLWJvb3RzdHJhcHBlci52ZXJjZWwuYXBw" },
+    { "id": "PR-C2-006", "b64": "dnNjb2RlLWxvYWQtY29uZmlnLnZlcmNlbC5hcHA=" }
+  ],
+  "fileNames": [
+    { "id": "PR-FN-001", "name": "temp_auto_push.bat", "note": "amend-and-force-push propagation script" },
+    { "id": "PR-FN-002", "name": "temp_interactive_push.bat" },
+    { "id": "PR-FN-003", "name": "config.bat" },
+    { "id": "PR-FN-004", "name": "branch_structure.json", "note": "branch list written by the propagation tool" },
+    { "id": "PR-FN-005", "name": "init", "note": "loader started by 'node init &&' scripts" }
+  ],
+  "fakeFontExtensions": [".lkf", ".lfk", ".fml", ".orc", ".llf"],
+  "packages": {
+    "npm": [
+      "dGFpbHdpbmRjc3Mtc3R5bGUtYW5pbWF0ZQ==",
+      "dGFpbHdpbmQtbWFpbmFuaW1hdGlvbg==",
+      "dGFpbHdpbmQtYXV0b2FuaW1hdGlvbg==",
+      "dGFpbHdpbmQtYW5pbWF0aW9uYmFzZWQ=",
+      "dGFpbHdpbmRjc3MtdHlwb2dyYXBoeS1zdHlsZQ==",
+      "dGFpbHdpbmRjc3Mtc3R5bGUtbW9kaWZ5",
+      "dGFpbHdpbmRjc3MtYW5pbWF0ZS1zdHlsZQ=="
+    ]
+  }
+}

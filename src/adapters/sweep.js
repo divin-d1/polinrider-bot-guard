@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+// Scheduled sweep. Checks the tip of every branch of every repository owned by
+// the listed accounts and organisations; resets infected branches.
+// It is the safety net for missed push events and for repositories without the
+// push Action. It handles malware only: who may push where is enforced on push.
+//
+// Env: GUARD_TOKEN       token with Contents + Workflows (read/write) and Issues (write)
+//      GUARD_OWNERS      comma-separated users/organisations, e.g. "divin-d1,my-org"
+//      GUARD_STATE_REPO  private "owner/name" repository for state and reports
+//      GUARD_DRY_RUN     "true" to report without changing anything
+// Logs print counts only, so the sweep can run in a public repository.
+import { Detector, isInfected } from '../core/detect.js';
+import { GitHub, refPath } from '../core/github.js';
+import { Remediator } from '../core/remediate.js';
+import { renderReport, sendReport } from '../core/report.js';
+import { CommitScanner } from '../core/scan.js';
+import { loadSettings } from '../core/settings.js';
+
+const MAX_CLEAN_BLOBS = 8000;
+
+export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = null, detector = new Detector() }) {
+  const [stateOwner, stateName] = stateRepo.split('/');
+  const errors = [];
+  const totals = { repos: 0, branches: 0, checked: 0, infected: 0, reset: 0, deleted: 0, alerts: 0 };
+
+  const stateFile = await gh.get(`/repos/${stateOwner}/${stateName}/contents/state.json`, { allow404: true });
+  const state = stateFile
+    ? JSON.parse(Buffer.from(stateFile.content, 'base64').toString('utf8'))
+    : { branches: {}, cleanBlobs: [], keepalive: null };
+  const cleanBlobs = new Set(state.cleanBlobs ?? []);
+  const scanner = new CommitScanner(gh, detector, { cleanBlobs });
+  const fix = new Remediator(gh, { dryRun });
+  const live = new Set();
+
+  for (const owner of owners) {
+    let repos;
+    try {
+      const account = await gh.get(`/users/${owner}`);
+      repos =
+        account.type === 'Organization'
+          ? await gh.all(`/orgs/${owner}/repos?type=all`)
+          : (await gh.all('/user/repos?affiliation=owner')).filter((r) => r.owner.login === owner);
+    } catch (e) {
+      errors.push(`${owner}: ${e.detail ?? e.message}`);
+      continue;
+    }
+    for (const r of repos.filter((x) => !x.archived && !x.disabled)) {
+      totals.repos++;
+      let settings;
+      let branches;
+      try {
+        settings = await loadSettings(gh, owner, r.name, r.default_branch);
+        branches = await gh.all(`/repos/${owner}/${r.name}/branches`);
+      } catch (e) {
+        errors.push(`${owner}/${r.name}: ${e.detail ?? e.message}`);
+        continue;
+      }
+      for (const b of branches) {
+        totals.branches++;
+        const key = `${owner}/${r.name}:${b.name}`;
+        live.add(key);
+        const st = (state.branches[key] ??= {});
+        const sha = b.commit.sha;
+        if (st.seen === sha) continue;
+        totals.checked++;
+        try {
+          const findings = await scanner.scan(owner, r.name, sha, { since: st.seen ?? null, ignorePaths: settings.ignorePaths });
+          if (!isInfected(findings)) {
+            Object.assign(st, { seen: sha, clean: sha, alerted: null });
+            continue;
+          }
+          totals.infected++;
+          if (st.alerted === sha) continue;
+          const isSelf = selfRepo === `${owner}/${r.name}`;
+          let did = 'Reported only (report mode). Nothing was changed.';
+          let discarded = [];
+          if (settings.mode === 'reset' && !isSelf) {
+            const target =
+              st.clean && st.clean !== sha
+                ? st.clean
+                : await fix.cleanTarget(scanner, owner, r.name, sha, { ignorePaths: settings.ignorePaths });
+            if (target) {
+              const cmp = await gh.get(`/repos/${owner}/${r.name}/compare/${target}...${sha}`, { allow404: true });
+              discarded = (cmp?.commits ?? []).map((c) => `- \`${c.sha}\` ${c.commit.message.split('\n')[0]}`);
+              await fix.reset(owner, r.name, b.name, target);
+              did = `Branch moved back to clean commit \`${target}\`.`;
+              Object.assign(st, { seen: target, clean: target });
+              totals.reset++;
+            } else if (b.name !== r.default_branch) {
+              await fix.remove(owner, r.name, b.name);
+              did = 'No clean commit was found nearby, so the branch was deleted. The commits stay reachable by id.';
+              st.deleted = true;
+              totals.deleted++;
+            } else {
+              did = 'No clean commit was found nearby on the default branch. Push a cleaning commit by hand.';
+            }
+          } else if (isSelf) {
+            did = 'This is the guard repository itself; it is never changed automatically. Fix it by hand.';
+          }
+          const pusher = await lastPusher(gh, owner, r.name, b.name);
+          const report = renderReport({
+            owner,
+            repo: r.name,
+            branch: b.name,
+            sha,
+            pusher,
+            action: dryRun ? `(dry run) ${did}` : did,
+            reason: 'Malware found.',
+            findings,
+            discarded,
+            heldBranch: null,
+            mentionPusher: settings.mentionPusher,
+            rulesVersion: detector.rules.version,
+          });
+          if (!dryRun) await sendReport(gh, settings.reportRepo ?? stateRepo, report);
+          st.alerted = st.seen === sha || !st.seen ? sha : st.alerted;
+          if (st.seen !== st.clean) st.seen = sha;
+          totals.alerts++;
+        } catch (e) {
+          errors.push(`${key}: ${e.detail ?? e.message}`);
+        }
+      }
+    }
+  }
+
+  for (const key of Object.keys(state.branches))
+    if (!live.has(key) || state.branches[key].deleted) delete state.branches[key];
+  if (selfRepo && !dryRun) await keepalive(gh, selfRepo, state).catch((e) => errors.push(`keepalive: ${e.detail ?? e.message}`));
+  state.cleanBlobs = [...cleanBlobs].slice(-MAX_CLEAN_BLOBS);
+  state.lastRun = { at: new Date().toISOString(), totals, errors: errors.slice(0, 50), dryRun };
+  if (!dryRun) {
+    const content = Buffer.from(JSON.stringify(state)).toString('base64');
+    await gh.request('PUT', `/repos/${stateOwner}/${stateName}/contents/state.json`, {
+      message: 'polinrider-guard state',
+      content,
+      ...(stateFile ? { sha: stateFile.sha } : {}),
+    });
+  }
+  return { totals, errors };
+}
+
+/** Best effort: the account that last pushed to the branch, from repository activity. */
+async function lastPusher(gh, owner, repo, branch) {
+  const rows = await gh
+    .get(`/repos/${owner}/${repo}/activity?ref=${encodeURIComponent(`refs/heads/${branch}`)}&per_page=1`, { allow404: true })
+    .catch(() => null);
+  return rows?.[0]?.actor?.login ?? null;
+}
+
+/** GitHub turns off scheduled workflows after 60 days without repository activity. */
+async function keepalive(gh, selfRepo, state) {
+  if (state.keepalive && Date.now() - Date.parse(state.keepalive) < 25 * 86400e3) return;
+  const [o, r] = selfRepo.split('/');
+  const repo = await gh.get(`/repos/${o}/${r}`);
+  const existing = await gh.get(`/repos/${o}/${r}/git/ref/heads/keepalive`, { allow404: true });
+  const parentSha = existing?.object.sha ?? (await gh.get(`/repos/${o}/${r}/git/ref/${refPath(repo.default_branch)}`)).object.sha;
+  const parent = await gh.get(`/repos/${o}/${r}/git/commits/${parentSha}`);
+  const commit = await gh.request('POST', `/repos/${o}/${r}/git/commits`, { message: 'keepalive', tree: parent.tree.sha, parents: [parentSha] });
+  if (existing) await gh.request('PATCH', `/repos/${o}/${r}/git/refs/heads/keepalive`, { sha: commit.sha, force: true });
+  else await gh.request('POST', `/repos/${o}/${r}/git/refs`, { ref: 'refs/heads/keepalive', sha: commit.sha });
+  state.keepalive = new Date().toISOString();
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const owners = (process.env.GUARD_OWNERS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const stateRepo = process.env.GUARD_STATE_REPO ?? '';
+  if (!process.env.GUARD_TOKEN || !owners.length || !/^[\w.-]+\/[\w.-]+$/.test(stateRepo)) {
+    console.error('Set GUARD_TOKEN, GUARD_OWNERS and GUARD_STATE_REPO.');
+    process.exit(2);
+  }
+  try {
+    const { totals, errors } = await sweep({
+      gh: new GitHub({ token: process.env.GUARD_TOKEN }),
+      owners,
+      stateRepo,
+      dryRun: process.env.GUARD_DRY_RUN === 'true',
+      selfRepo: process.env.GITHUB_REPOSITORY ?? null,
+    });
+    console.log(
+      `sweep: ${totals.repos} repos, ${totals.branches} branches, ${totals.checked} new tips, ${totals.infected} infected, ` +
+        `${totals.reset} reset, ${totals.deleted} deleted, ${totals.alerts} reports, ${errors.length} errors (details in the state repository)`,
+    );
+    if (errors.length) process.exitCode = 1;
+  } catch (e) {
+    console.error(`sweep failed: ${e.status ?? ''} ${e.name}`);
+    process.exit(1);
+  }
+}

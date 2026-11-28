@@ -1,0 +1,6 @@
+{
+  "$comment": "Known malicious npm packages, refreshed daily by intel/update.js from GitHub's malware advisories. Generated: edit rules/polinrider.json for hand-curated entries.",
+  "updatedAt": null,
+  "source": "https://github.com/advisories?query=type%3Amalware+ecosystem%3Anpm",
+  "npm": []
+}

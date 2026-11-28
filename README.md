@@ -1,0 +1,171 @@
+# PolinRider Bot Guard
+
+**Most security tools tell you that your repository was infected. This one puts it back.**
+
+PolinRider Bot Guard watches every push to every branch. When it finds the PolinRider malware (or code that behaves like it), it moves the branch back to its last clean commit, holds unexpected pushes to protected branches, and opens a report that names the GitHub account that really pushed.
+
+It is free, open source (MIT) and runs on GitHub Actions. No server is needed.
+
+> **Status:** early (v0.1). PolinRider detection, push protection, scheduled sweep, build gate and daily threat updates work today. A one-click GitHub App is next (see [Roadmap](#roadmap)).
+
+---
+
+## Why this exists
+
+[PolinRider](https://github.com/OpenSourceMalware/PolinRider) is a supply-chain campaign that infects developer machines and then spreads through their GitHub access. Once a machine is infected, it:
+
+1. Appends obfuscated loader code to config files (`postcss.config.mjs`, `eslint.config.mjs`, `next.config.*`, `tailwind.config.*` and others).
+2. Adds an `init` or `api.js` loader and changes `package.json` scripts to `node init && <your real command>`, so every build or dev server runs it.
+3. Hides files such as `temp_auto_push.bat` and `config.bat`, plants VS Code tasks that run when a folder is opened, and ships "fonts" that are really code.
+4. **Amends your last commit and force-pushes it**, keeping your name, message and date, so the infected commit looks like your own work.
+5. Comes back after you clean it, because the infected machine still has your GitHub login.
+
+Rotating SSH keys does not stop it: the pushes usually use a token saved on the infected machine. Notifications alone do not stop it either: by the time someone reads the alert, CI and preview deployments have already run the payload with your secrets.
+
+PolinRider Bot Guard takes the action for you, within seconds of the push.
+
+## What it does
+
+| Situation | What the guard does |
+| --- | --- |
+| A push contains malware | Moves the branch back to the commit before the push (or the nearest clean parent). If the branch never had a clean commit, it deletes the branch (never the default branch). Opens a report. |
+| A clean push to a protected branch (e.g. `main`) by someone who is not authorised, or without a verified signature | Moves the pushed commits to `guard/held/<branch>-<id>`, puts the protected branch back, and reports with a link to the held branch. Nothing is lost. |
+| Suspicious but not certain code | Reports it (or resets, if you choose). |
+| Everything else | Nothing. |
+
+Every report says which repository, branch and commit, **which GitHub account pushed** (from GitHub's push data, not from the commit author, which the malware fakes), what was found in which file, what the guard did, and what to do next. The pusher is @mentioned, so GitHub notifies them.
+
+The guard only moves branch pointers. It never rewrites, reverts or deletes commits, so everything stays recoverable by commit id.
+
+## Quick start (5 minutes)
+
+### 1. Protect a repository on every push
+
+Add `.github/workflows/polinrider-guard.yml`:
+
+```yaml
+name: polinrider-guard
+on:
+  push:
+permissions:
+  contents: write   # to move branches back
+  issues: write     # to open reports
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: divin-d1/polinrider-bot-guard@v0
+        with:
+          mode: push
+```
+
+That is enough for most repositories. GitHub does not let the default job token change branches when the push also changed workflow files; to cover that case too, create a token with **Contents** and **Workflows** read/write access, save it as the secret `GUARD_TOKEN`, and add `token: ${{ secrets.GUARD_TOKEN }}`.
+
+### 2. Stop builds from running infected code
+
+Run the gate before installing dependencies or building:
+
+```yaml
+      - uses: actions/checkout@v4
+      - uses: divin-d1/polinrider-bot-guard@v0
+        with:
+          mode: gate
+      - run: npm ci --ignore-scripts
+```
+
+Outside GitHub Actions (Vercel, Docker, other CI), run the gate with Node 20 or newer before the install step:
+
+```sh
+npx --yes github:divin-d1/polinrider-bot-guard#v0 .
+```
+
+For the strongest setup, pin the exact commit instead of a tag: `github:divin-d1/polinrider-bot-guard#<commit-sha>`.
+
+### 3. Sweep every repository in your accounts and organisations
+
+The push mode only protects repositories that contain the workflow. The sweep covers everything an account or organisation owns, every 10 minutes, including repositories nobody remembered to set up. It is also the safety net if a push event is missed.
+
+1. Fork this repository (or create your own repository with the `sweep` workflow).
+2. Create a private repository for state and reports, for example `your-name/guard-state`.
+3. Create a fine-grained token with access to all repositories of each owner you protect: **Contents** read/write, **Workflows** read/write, **Issues** read/write, **Metadata** read. Organisations may need to approve it.
+4. In the fork: add the secret `GUARD_TOKEN`, and the variables `GUARD_OWNERS` (for example `your-name,your-org,your-company`) and `GUARD_STATE_REPO` (for example `your-name/guard-state`).
+5. Run the `sweep` workflow once with **dry run** ticked to see what it would do. Then let the schedule run.
+
+Logs print counts only, so the sweep can run in a public repository. Details stay in the private state repository.
+
+## Settings
+
+Put settings in `.github/polinrider-guard.json` in a repository, or in `polinrider-guard.json` in your account's or organisation's `.github` repository to apply them everywhere. Repository settings override organisation settings.
+
+```json
+{
+  "mode": "reset",
+  "suspicious": "report",
+  "protectedBranches": ["main", "release/*"],
+  "authorizedPushers": ["alice", "bob"],
+  "requireVerifiedCommits": true,
+  "unauthorizedPush": "hold",
+  "reportRepo": "my-org/security-reports",
+  "mentionPusher": true,
+  "ignorePaths": ["vendor/**"]
+}
+```
+
+The guard reads the settings **as they were before the push**, so a malicious push cannot switch it off. Every option is described in [docs/settings.md](docs/settings.md).
+
+### The "authorisation key" for protected branches
+
+- `authorizedPushers` limits who may push to protected branches. On its own it does not stop PolinRider, because the malware pushes with the victim's own account.
+- `requireVerifiedCommits` is the strong option: every new commit on a protected branch must carry a verified signature. Malware can reuse a saved GitHub login, but it cannot sign with a key that needs a passphrase or a tap on a hardware key. Unsigned pushes are held for review.
+
+Use both together.
+
+## How detection works and how it keeps up
+
+PolinRider changes often, so the guard uses two layers. Details: [docs/how-it-works.md](docs/how-it-works.md).
+
+1. **Signatures** in `rules/`: known code markers, command-server addresses, file names and malicious packages. Literal values are stored in base64 so the rules never trigger other scanners.
+2. **Behaviour checks** that catch new variants without a known sample: code hidden after hundreds of spaces, `node <file> &&` added in front of package scripts, scripts that download and run code, fake font files, VS Code tasks that run on folder open, config files that talk to blockchain nodes, `.gitignore` entries that hide the push script.
+
+**Daily updates.** The `intel` workflow pulls GitHub's reviewed malware advisories for npm every day and adds new package names to `rules/packages.json` automatically. New code patterns are added through pull requests so a person reviews them: a poisoned feed must never be able to make every installation reset branches.
+
+To report a new variant, open an issue with the commit id and the file names (never paste live payloads), or a pull request to `rules/polinrider.json`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Limits (read this)
+
+- **It reacts, it cannot block.** On GitHub's free plan nothing can refuse a push. Infected code exists on GitHub for the few seconds before the guard runs, and a preview deployment started in that window could still run it. That is why the **gate** belongs in every build. If you can, also use GitHub rulesets (paid plans) to block force-pushes.
+- **It cannot clean the infected computer.** The report tells you which account pushed; that person's machine must be rebuilt and their tokens and sessions revoked from a clean device.
+- **It only sees GitHub.** Malware that never reaches a repository is out of scope.
+- **Very large repositories** are checked partly when GitHub truncates the file list; the report says so.
+
+## Running the tests
+
+Tests use Node's built-in test runner and an in-memory fake GitHub, so they need no network or token:
+
+```sh
+node --test test/
+```
+
+They also run on every push in GitHub Actions (Node 20 and 22).
+
+## Roadmap
+
+- **GitHub App**: install with one click on any account or organisation; reacts within seconds with no workflow file in each repository. Self-hostable (Cloudflare Workers or any Node host), with an optional hosted version.
+- More families beyond PolinRider, using the same engine and rule format.
+- Rules for other ecosystems (PyPI, Go, Composer).
+- Signed rule releases so installations can verify updates.
+
+## Project layout
+
+```
+rules/              detection rules (JSON). polinrider.json is hand-curated; packages.json is updated daily
+src/core/           detection, settings, decisions, scanning through the API, branch actions, reports
+src/adapters/       push.js (Action push mode), sweep.js (scheduled), gate.js (build check)
+intel/update.js     daily threat update
+test/               tests with an in-memory GitHub
+action.yml          the GitHub Action
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE). Security issues: see [SECURITY.md](SECURITY.md).

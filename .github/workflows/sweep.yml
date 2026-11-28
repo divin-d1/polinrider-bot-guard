@@ -1,0 +1,51 @@
+# Scheduled sweep over every account listed in the GUARD_OWNERS variable.
+# Needs: secret GUARD_TOKEN, variables GUARD_OWNERS and GUARD_STATE_REPO.
+# Skips quietly until they are set, so forks do not fail.
+name: sweep
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report, change nothing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: sweep
+  cancel-in-progress: false
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check configuration
+        id: cfg
+        env:
+          HAS_TOKEN: ${{ secrets.GUARD_TOKEN != '' }}
+          OWNERS: ${{ vars.GUARD_OWNERS }}
+          STATE: ${{ vars.GUARD_STATE_REPO }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ] && [ -n "$OWNERS" ] && [ -n "$STATE" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Sweep not configured: set secret GUARD_TOKEN and variables GUARD_OWNERS, GUARD_STATE_REPO."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          node-version: '22'
+      - name: Sweep
+        if: steps.cfg.outputs.ready == 'true'
+        run: node src/adapters/sweep.js
+        env:
+          GUARD_TOKEN: ${{ secrets.GUARD_TOKEN }}
+          GUARD_OWNERS: ${{ vars.GUARD_OWNERS }}
+          GUARD_STATE_REPO: ${{ vars.GUARD_STATE_REPO }}
+          GUARD_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}

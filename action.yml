@@ -1,0 +1,41 @@
+name: PolinRider Bot Guard
+description: Detects PolinRider and similar repository malware, puts infected branches back to their last clean commit and reports who pushed.
+author: divin-d1
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  mode:
+    description: '"push" reacts to the current push (use on: push). "gate" scans a folder and fails the job when malware is found (use before install or build).'
+    required: false
+    default: push
+  token:
+    description: Token used to move branches and open reports. The default job token works for most pushes; use a token with Workflows write access to also undo pushes that changed workflow files.
+    required: false
+    default: ${{ github.token }}
+  path:
+    description: Folder to scan in gate mode.
+    required: false
+    default: .
+  dry-run:
+    description: '"true" reports what would happen without changing anything.'
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: PolinRider Bot Guard
+      shell: bash
+      env:
+        GUARD_MODE: ${{ inputs.mode }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        case "$GUARD_MODE" in
+          push) node "$GITHUB_ACTION_PATH/src/adapters/push.js" ;;
+          gate) node "$GITHUB_ACTION_PATH/src/adapters/gate.js" "$INPUT_PATH" ;;
+          *) echo "Unknown mode: use push or gate." >&2; exit 2 ;;
+        esac

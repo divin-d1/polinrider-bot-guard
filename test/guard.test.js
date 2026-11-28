@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { handlePush } from '../src/core/guard.js';
+import { FakeGitHub, samples } from './fake-github.js';
+
+const cleanPkg = JSON.stringify({ scripts: { build: 'next build' } });
+const infectedPkg = JSON.stringify({ scripts: { build: 'node init && next build' } });
+
+function repoWithMain(gh, extra = {}) {
+  const c1 = gh.commit(null, { 'package.json': cleanPkg, 'src/a.js': 'export const a = 1;\n', ...extra }, { message: 'first' });
+  gh.refs.set('main', c1);
+  return c1;
+}
+
+test('an amended, force-pushed infected commit is undone to the exact clean commit', async () => {
+  const gh = new FakeGitHub();
+  const clean = repoWithMain(gh);
+  // PolinRider amends the last commit: same parent, payload added.
+  const infected = gh.commit(null, { 'package.json': infectedPkg, 'src/a.js': 'export const a = 1;\n', init: samples.loaderGlobal() });
+  gh.refs.set('main', infected);
+
+  const result = await handlePush(gh, gh.pushEvent('main', clean, infected, 'mallory'));
+  assert.equal(result.action, 'reset');
+  assert.equal(gh.refs.get('main'), clean);
+  assert.equal(gh.issues.length, 1);
+  assert.match(gh.issues[0].body, /@mallory/);
+  assert.match(gh.issues[0].body, /Pushed by/);
+});
+
+test('a clean push to a feature branch does nothing', async () => {
+  const gh = new FakeGitHub();
+  const c1 = repoWithMain(gh);
+  const c2 = gh.commit(c1, { 'src/b.js': 'export const b = 2;\n' });
+  gh.refs.set('feature/x', c2);
+  const result = await handlePush(gh, gh.pushEvent('feature/x', c1, c2));
+  assert.equal(result.action, 'none');
+  assert.equal(gh.issues.length, 0);
+});
+
+test('a new infected branch with no clean history is deleted', async () => {
+  const gh = new FakeGitHub();
+  const c1 = gh.commit(null, { 'temp_auto_push.bat': '@echo off\n' });
+  gh.refs.set('evil', c1);
+  const result = await handlePush(gh, gh.pushEvent('evil', '0'.repeat(40), c1));
+  assert.equal(result.action, 'reset');
+  assert.equal(gh.refs.has('evil'), false);
+});
+
+test('an unauthorised clean push to main is moved to a held branch', async () => {
+  const gh = new FakeGitHub();
+  const settings = JSON.stringify({ authorizedPushers: ['bob'] });
+  const c1 = repoWithMain(gh, { '.github/polinrider-guard.json': settings });
+  const c2 = gh.commit(c1, { 'src/b.js': 'export const b = 2;\n' });
+  gh.refs.set('main', c2);
+  const result = await handlePush(gh, gh.pushEvent('main', c1, c2, 'alice'));
+  assert.equal(result.action, 'hold');
+  assert.equal(gh.refs.get('main'), c1);
+  assert.equal(gh.refs.get(`guard/held/main-${c2.slice(0, 7)}`), c2);
+  assert.match(gh.issues[0].body, /guard\/held\/main-/);
+});
+
+test('settings are read from before the push, so a push cannot switch the guard off', async () => {
+  const gh = new FakeGitHub();
+  const c1 = repoWithMain(gh);
+  const c2 = gh.commit(c1, {
+    '.github/polinrider-guard.json': JSON.stringify({ mode: 'report' }),
+    init: samples.loaderGlobal(),
+  });
+  gh.refs.set('main', c2);
+  const result = await handlePush(gh, gh.pushEvent('main', c1, c2));
+  assert.equal(result.action, 'reset');
+  assert.equal(gh.refs.get('main'), c1);
+});
+
+test('dry run changes nothing', async () => {
+  const gh = new FakeGitHub();
+  const c1 = repoWithMain(gh);
+  const c2 = gh.commit(c1, { init: samples.loaderGlobal() });
+  gh.refs.set('main', c2);
+  const result = await handlePush(gh, gh.pushEvent('main', c1, c2), { dryRun: true });
+  assert.equal(result.action, 'reset');
+  assert.equal(gh.refs.get('main'), c2);
+  assert.equal(gh.issues.length, 0);
+});
+
+test('public repositories without a report repository get no public issue', async () => {
+  const gh = new FakeGitHub({ isPrivate: false });
+  const c1 = repoWithMain(gh);
+  const c2 = gh.commit(c1, { init: samples.loaderGlobal() });
+  gh.refs.set('main', c2);
+  await handlePush(gh, gh.pushEvent('main', c1, c2));
+  assert.equal(gh.refs.get('main'), c1);
+  assert.equal(gh.issues.length, 0);
+});
