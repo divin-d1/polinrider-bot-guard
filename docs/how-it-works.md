@@ -63,3 +63,7 @@ Cleaning pull requests go to the default branch and the protected branches only 
 A push is checked by reading the targeted files and the files it changed. That is not enough the first time a branch is seen: an old payload can sit in any file. So the first scan of a branch (a new branch in push mode, every branch in the full scan, every branch the sweep has not seen before, and every branch the sweep knows is infected) downloads the commit as one archive and checks every file in memory. Nothing is written to disk or run. Files the archive leaves out (`export-ignore` in `.gitattributes`) are read one by one, so they cannot be used to hide.
 
 The **full scan** (`mode: scan`, or `mode: push` on a `workflow_dispatch` event) does this for every branch of the repository at once and opens one summary issue. It never moves or deletes a branch, so it is the safe first step when installing on a repository that may already be infected.
+
+## Confidence for known strings
+
+PolinRider's payload is packed code on one very long line, or it sits in a loader file (a config file, an extension-less file such as `init`, or `.vscode/*`). Security tools and rule files list the same strings on short, normal lines. So a known string counts as **high** only inside a line longer than 300 characters or in a loader file; elsewhere it is **medium**: reported, never cleaned or reverted. To silence a known tool entirely, add its folder to `ignorePaths`.

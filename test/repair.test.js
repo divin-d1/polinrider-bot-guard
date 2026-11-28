@@ -145,3 +145,16 @@ test('full scan dry run changes nothing', async () => {
   assert.deepEqual(gh.refs, refs);
   assert.equal(gh.pulls.length + gh.issues.length, 0);
 });
+
+test('a cleaning pull request never edits a suspicious-only file', async () => {
+  const gh = new FakeGitHub();
+  const tool = `const MARKERS = ["${samples.loaderGlobal()}"];\n`;
+  const c1 = gh.commit(null, { init: samples.loaderGlobal(), 'src/a.js': 'export {};\n' });
+  const c2 = gh.commit(c1, { 'scripts/scan.js': tool });
+  gh.refs.set('main', c2);
+  const result = await handlePush(gh, gh.pushEvent('main', c1, c2));
+  const files = gh.commits.get(gh.refs.get(gh.pulls[0].head)).files;
+  assert.equal(files.init, undefined);
+  assert.equal(files['scripts/scan.js'], tool, 'the security tool is untouched');
+  assert.ok(result.repair.manual.some((m) => m.includes('scripts/scan.js')));
+});

@@ -119,14 +119,21 @@ function repairPackage(text, detector) {
  */
 export async function planRepair(findings, read, detector, ignorePaths = []) {
   const byPath = new Map();
+  const manualOnly = new Set();
   for (const f of findings) {
     if (f.confidence === 'info' || f.path.startsWith('(')) continue;
+    // Only certain findings are cleaned: a suspicious-only file (for example a
+    // security tool listing PolinRider strings) is never edited, only listed.
+    if (f.confidence !== 'high') {
+      if (!findings.some((g) => g.path === f.path && g.confidence === 'high')) manualOnly.add(f.path);
+      continue;
+    }
     if (ignorePaths.some((g) => matches(g, f.path))) continue;
     byPath.set(f.path, [...(byPath.get(f.path) ?? []), f]);
   }
   /** @type {{ path: string, content: string|null, fixed: string[] }[]} */
   const changes = [];
-  const manual = [];
+  const manual = [...manualOnly].map((p) => `\`${p}\`: suspicious, not changed; review it`);
   for (const [path, fs] of byPath) {
     if (WORKFLOW_DIR.test(path)) {
       manual.push(`\`${path}\`: workflow files are not changed automatically; fix it by hand`);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 (2026-11-28)
+- Fewer false alarms from security tools: a known PolinRider string on a normal-length line of an ordinary file (how scanners and rule files list indicators) is now medium confidence: reported, never cleaned or reverted. Inside packed code (a line over 300 characters) or in a loader file (config files, extension-less files, `.vscode/*`) it stays high. Found by the first full dry run over 66 repositories.
+- Cleaning pull requests only edit files with high-confidence findings; suspicious-only files are listed for review and left untouched.
+
 ## 0.3.0 (2026-11-28)
 - **Every file is read the first time a branch is seen** (and while it is known to be infected): one archive download per branch, checked in memory. Before, a first scan read only the targeted files and the last commit's files, so an old payload in an ordinary code file could be missed. Files left out of the archive by `export-ignore` are read one by one.
 - A branch the sweep knows is infected is no longer marked clean by a later push that does not touch the payload.

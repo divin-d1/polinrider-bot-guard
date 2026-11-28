@@ -52,7 +52,7 @@ test('already infected: main gets a cleaning pull request, side branches are lis
 
 test('the first sweep reads every file; a payload outside the targeted files is found', async () => {
   const gh = new FakeGitHub();
-  const c1 = gh.commit(null, { 'src/routes/auth.js': 'export const r = 1;' + '\t'.repeat(200) + 'eval(x)\n', '.gitattributes': 'src/hidden.js export-ignore\n', 'src/hidden.js': samples.loaderGlobal() + '\n' });
+  const c1 = gh.commit(null, { 'src/routes/auth.js': 'export const r = 1;' + '\t'.repeat(200) + 'eval(x)\n', '.gitattributes': 'src/hidden.js export-ignore\n', 'src/hidden.js': 'var a=1;'.repeat(50) + samples.loaderGlobal() + '\n' });
   const c2 = gh.commit(c1, { 'README.md': 'docs\n' });
   gh.exportIgnore = new Set(['src/hidden.js']);
   gh.refs.set('main', c2);

@@ -38,7 +38,8 @@ test('payloads appended to config files', () => {
 });
 
 test('signatures count in code, not in docs', () => {
-  assert.ok(isInfected(content('src/app/page.tsx', `const k = "${samples.v1Marker()}";`)));
+  const packed = `const k = "${samples.v1Marker()}";` + 'var a=1;'.repeat(60);
+  assert.ok(isInfected(content('src/app/page.tsx', packed)), 'inside packed code');
   assert.ok(!isInfected(content('docs/incident.md', `Marker seen: ${samples.v1Marker()}`)));
 });
 
@@ -65,4 +66,15 @@ test('tar.gz archives are read in memory, long paths included', () => {
   const files = readTarGz(makeTarGz([['package.json', '{}'], [long, 'x'], ['empty.txt', '']]));
   assert.deepEqual([...files.keys()], ['package.json', long, 'empty.txt']);
   assert.equal(files.get(long).toString(), 'x');
+});
+
+test('security tools listing PolinRider strings are reported, not treated as infected', () => {
+  const tool = `const MARKERS = [\n  "${samples.v1Marker()}",\n  "${samples.loaderGlobal()}",\n];\n`;
+  const fs = content('scripts/security/scan-polinrider.js', tool);
+  assert.ok(fs.length > 0);
+  assert.ok(!isInfected(fs), 'medium only');
+  assert.ok(fs.every((f) => f.confidence === 'medium'));
+  assert.ok(!isInfected(content('tests/test_scanner.cpp', `TEST(x) { scan("${samples.loaderGlobal()}"); }`)));
+  assert.ok(isInfected(content('vite.config.js', `export default {};\n${samples.loaderGlobal()}`)), 'config files stay high');
+  assert.ok(isInfected(content('.vscode/eslint', samples.loaderGlobal())), 'extension-less loader files stay high');
 });
