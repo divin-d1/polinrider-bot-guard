@@ -31,7 +31,7 @@ PolinRider Bot Guard takes the action for you, within seconds of the push.
 | Situation | What the guard does |
 | --- | --- |
 | A push brings malware | Moves the branch back to the commit before the push, exactly as it was. Opens a report. |
-| The branch was already infected before the push (for example the guard was installed after the infection) | Never goes further back, because that would throw away real work. Instead it opens a **pull request that removes the malware** (deletes the planted files, cuts the hidden code out of config files, removes `node init &&` from scripts) and keeps everything else. Opens a report with the link. |
+| The branch was already infected before the push (for example the guard was installed after the infection) | Never goes further back, because that would throw away real work. Instead it opens a **pull request that removes the malware** (deletes the planted files, cuts the hidden code out of config files, removes `node init &&` from scripts) and keeps everything else. Opens a report with the link. Cleaning pull requests go to the default and protected branches; infected side branches are listed so you can delete them. |
 | A clean push to a protected branch (e.g. `main`) by someone who is not authorised, or without a verified signature | Moves the pushed commits to `guard/held/<branch>-<id>`, puts the protected branch back, and reports with a link to the held branch. Nothing is lost. |
 | Suspicious but not certain code | Reports it (or resets, if you choose). |
 | Everything else | Nothing. |

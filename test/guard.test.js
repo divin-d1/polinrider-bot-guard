@@ -37,15 +37,25 @@ test('a clean push to a feature branch does nothing', async () => {
   assert.equal(gh.issues.length, 0);
 });
 
-test('a new infected branch with no clean history gets a cleaning pull request', async () => {
+test('a new infected side branch is reported, not cleaned: side branches are better deleted', async () => {
   const gh = new FakeGitHub();
   const c1 = gh.commit(null, { 'temp_auto_push.bat': '@echo off\n', 'src/a.js': 'export {};\n' });
   gh.refs.set('evil', c1);
   const result = await handlePush(gh, gh.pushEvent('evil', '0'.repeat(40), c1));
   assert.equal(result.action, 'reset');
   assert.equal(gh.refs.get('evil'), c1);
-  assert.equal(gh.pulls.length, 1);
-  assert.deepEqual(Object.keys(gh.commits.get(gh.refs.get(gh.pulls[0].head)).files), ['src/a.js']);
+  assert.equal(gh.pulls.length, 0);
+  assert.match(result.did, /side branch/);
+});
+
+test('a new branch is read in full, so a payload in any file is found', async () => {
+  const gh = new FakeGitHub();
+  const c1 = gh.commit(null, { 'src/routes/auth.js': 'export const r = 1;' + ' '.repeat(200) + 'eval(x)\n' });
+  const c2 = gh.commit(c1, { 'README.md': 'hi\n' });
+  gh.refs.set('feature/y', c2);
+  const result = await handlePush(gh, gh.pushEvent('feature/y', '0'.repeat(40), c2));
+  assert.ok(result.findings.some((f) => f.path === 'src/routes/auth.js' && f.rule === 'H-WHITESPACE-HIDE'));
+  assert.ok(gh.calls.some((c) => c.includes('/tarball/')));
 });
 
 test('an unauthorised clean push to main is moved to a held branch', async () => {

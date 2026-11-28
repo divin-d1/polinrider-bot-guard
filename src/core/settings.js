@@ -16,6 +16,7 @@
  * @property {boolean} mentionPusher
  * @property {string[]} ignorePaths             path patterns never scanned
  * @property {'pr'|'off'} repair                when there is no clean commit to go back to: open a pull request that removes the malware
+ * @property {'protected'|'all'} repairBranches which branches get cleaning pull requests: the default branch and protectedBranches, or every branch
  */
 
 /** @type {Settings} */
@@ -30,6 +31,7 @@ export const DEFAULTS = Object.freeze({
   mentionPusher: true,
   ignorePaths: [],
   repair: 'pr',
+  repairBranches: 'protected',
 });
 
 const ENUMS = {
@@ -37,6 +39,7 @@ const ENUMS = {
   suspicious: ['report', 'reset'],
   unauthorizedPush: ['hold', 'report'],
   repair: ['pr', 'off'],
+  repairBranches: ['protected', 'all'],
 };
 
 /** Validates a parsed settings object and keeps only known, well-typed keys. */

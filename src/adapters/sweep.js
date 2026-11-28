@@ -14,7 +14,7 @@
 import { Detector, isInfected } from '../core/detect.js';
 import { GitHub, refPath } from '../core/github.js';
 import { Remediator } from '../core/remediate.js';
-import { isGuardBranch, Repairer } from '../core/repair.js';
+import { isGuardBranch, Repairer, shouldRepair, SIDE_BRANCH_ADVICE } from '../core/repair.js';
 import { renderReport, sendReport } from '../core/report.js';
 import { CommitScanner } from '../core/scan.js';
 import { loadSettings } from '../core/settings.js';
@@ -39,6 +39,7 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
   const cleanBlobs = new Set(state.cleanBlobs ?? []);
   const live = new Set();
   const plan = []; // dry run: what a real run would do, per branch
+  const summary = []; // real run: branches that were already infected, reported together
 
   for (const owner of owners) {
     const og = ghFor(owner);
@@ -76,12 +77,21 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
         if (st.seen === sha) continue;
         totals.checked++;
         try {
-          const findings = await scanner.scan(owner, r.name, sha, { since: st.seen ?? null, ignorePaths: settings.ignorePaths });
+          // Read every file the first time a branch is seen and while it is known
+          // to be infected; otherwise only targeted and changed files.
+          const full = !st.seen || st.infected === true;
+          const findings = await scanner.scan(owner, r.name, sha, {
+            since: full ? null : st.seen,
+            ignorePaths: settings.ignorePaths,
+            full,
+          });
           if (!isInfected(findings)) {
-            Object.assign(st, { seen: sha, clean: sha, alerted: null });
+            Object.assign(st, { seen: sha, clean: sha, alerted: null, infected: false });
             continue;
           }
           totals.infected++;
+          const previouslyClean = st.clean && st.clean !== sha ? st.clean : null;
+          Object.assign(st, { seen: sha, infected: true });
           if (st.alerted === sha) continue;
           const isSelf = selfRepo === `${owner}/${r.name}`;
           let did = 'Reported only (report mode). Nothing was changed.';
@@ -90,39 +100,54 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
           if (settings.mode === 'reset' && !isSelf && !isGuardBranch(b.name)) {
             // Go back only to a tip this sweep saw clean. Without one (first run,
             // old infection) open a cleaning pull request so no work is lost.
-            const target = st.clean && st.clean !== sha ? st.clean : null;
-            if (!target && settings.repair === 'pr')
+            if (!previouslyClean && shouldRepair(settings, b.name, r.default_branch))
               repair = await repairer.open(owner, r.name, b.name, sha, findings, {
                 ignorePaths: settings.ignorePaths,
                 rulesVersion: detector.rules.version,
               });
-            if (target) {
-              const cmp = await og.get(`/repos/${owner}/${r.name}/compare/${target}...${sha}`, { allow404: true });
+            if (previouslyClean) {
+              const cmp = await og.get(`/repos/${owner}/${r.name}/compare/${previouslyClean}...${sha}`, { allow404: true });
               discarded = (cmp?.commits ?? []).map((c) => `- \`${c.sha}\` ${c.commit.message.split('\n')[0]}`);
-              await fix.reset(owner, r.name, b.name, target);
-              did = `Branch moved back to clean commit \`${target}\`.`;
-              Object.assign(st, { seen: target, clean: target });
+              await fix.reset(owner, r.name, b.name, previouslyClean);
+              did = `Branch moved back to clean commit \`${previouslyClean}\`.`;
+              Object.assign(st, { seen: previouslyClean, infected: false });
               totals.reset++;
             } else if (repair) {
               did = dryRun
                 ? `Would open a pull request that removes the malware (${repair.changes.length} file(s)).`
                 : repair.prOpened
-                  ? 'The branch was already infected, so a pull request that removes the malware was opened.'
-                  : 'The branch was already infected, so a cleaning branch was prepared.';
+                  ? `Cleaning pull request: ${repair.url}`
+                  : `Cleaning branch ready, open the pull request: ${repair.url}`;
+              if (repair.manual.length) did += ` (${repair.manual.length} item(s) to do by hand)`;
               totals.repaired++;
+            } else if (b.name !== r.default_branch && settings.repair === 'pr') {
+              did = SIDE_BRANCH_ADVICE;
             } else if (b.name !== r.default_branch) {
               await fix.remove(owner, r.name, b.name);
-              did = 'No clean commit was found nearby, so the branch was deleted. The commits stay reachable by id.';
+              did = 'No clean commit to go back to, so the branch was deleted. The commits stay reachable by id.';
               st.deleted = true;
               totals.deleted++;
             } else {
-              did = 'No clean commit was found nearby on the default branch. Push a cleaning commit by hand.';
+              did = 'Malware could not be removed automatically from the default branch. Clean it by hand.';
             }
           } else if (isGuardBranch(b.name)) {
             did = 'This is a guard branch; it is never changed automatically. Check it by hand.';
           } else if (isSelf) {
             did = 'This is the guard repository itself; it is never changed automatically. Fix it by hand.';
           }
+          const high = findings.filter((f) => f.confidence === 'high').map((f) => `\`${f.path}\` ${f.rule}`);
+          const row = `| \`${owner}/${r.name}\` | \`${b.name}\` | ${[...new Set(high)].join('<br>')} | ${did} |`;
+          st.alerted = sha;
+          totals.alerts++;
+          if (dryRun) {
+            plan.push(row);
+            continue;
+          }
+          if (!previouslyClean) {
+            summary.push(row); // old infections: one summary issue per run
+            continue;
+          }
+          // A new infection of a branch that was clean: its own report, naming the pusher.
           const pusher = await lastPusher(og, owner, r.name, b.name);
           const report = renderReport({
             owner,
@@ -130,7 +155,7 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
             branch: b.name,
             sha,
             pusher,
-            action: dryRun ? `(dry run) ${did}` : did,
+            action: did,
             reason: 'Malware found.',
             findings,
             discarded,
@@ -139,14 +164,8 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
             mentionPusher: settings.mentionPusher,
             rulesVersion: detector.rules.version,
           });
-          if (!dryRun) {
-            const target = settings.reportRepo ?? stateRepo;
-            await sendReport(target === stateRepo ? gh : ghFor(target.split('/')[0]), target, report);
-          }
-          else plan.push(`| \`${owner}/${r.name}\` | \`${b.name}\` | ${findings.filter((f) => f.confidence === 'high').map((f) => `\`${f.path}\` ${f.rule}`).join('<br>')} | ${did} |`);
-          st.alerted = st.seen === sha || !st.seen ? sha : st.alerted;
-          if (st.seen !== st.clean) st.seen = sha;
-          totals.alerts++;
+          const target = settings.reportRepo ?? stateRepo;
+          await sendReport(target === stateRepo ? gh : ghFor(target.split('/')[0]), target, report);
         } catch (e) {
           errors.push(`${key}: ${e.detail ?? e.message}`);
         }
@@ -159,6 +178,8 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
   if (selfRepo && !dryRun) await keepalive(gh, selfRepo, state).catch((e) => errors.push(`keepalive: ${e.detail ?? e.message}`));
   state.cleanBlobs = [...cleanBlobs].slice(-MAX_CLEAN_BLOBS);
   state.lastRun = { at: new Date().toISOString(), totals, errors: errors.slice(0, 50), dryRun };
+  if (!dryRun && summary.length)
+    await sendReport(gh, stateRepo, renderSummary(summary, detector.rules.version)).catch((e) => errors.push(`summary: ${e.detail ?? e.message}`));
   if (dryRun) await writeDryRunReport(gh, stateOwner, stateName, totals, plan).catch((e) => errors.push(`dry-run report: ${e.detail ?? e.message}`));
   if (!dryRun) {
     const content = Buffer.from(JSON.stringify(state)).toString('base64');
@@ -185,6 +206,27 @@ export function parseTokens(text) {
     if (owner && token) out.set(owner, token);
   }
   return out;
+}
+
+/** One issue for every branch that was already infected when the sweep found it. */
+function renderSummary(rows, rulesVersion) {
+  return {
+    title: `PolinRider Guard: ${rows.length} infected branch(es) found by the sweep`,
+    body: [
+      'These branches were already infected when the sweep first saw them (or changed while infected), so there was no clean commit to go back to.',
+      '',
+      '| Repository | Branch | High-confidence findings | What the guard did |',
+      '| --- | --- | --- | --- |',
+      ...rows,
+      '',
+      '### What to do now',
+      '1. Review and merge each cleaning pull request on GitHub. Do not check out, install or build the infected branches.',
+      '2. Delete the infected side branches you do not need, or merge the cleaned default branch into them.',
+      '3. The machines that pushed these commits are infected: clean them and revoke their GitHub tokens and sessions from a clean device, or the malware comes back.',
+      '',
+      `<sub>polinrider-bot-guard · rules ${rulesVersion}</sub>`,
+    ].join('\n'),
+  };
 }
 
 /** Dry runs change nothing in the scanned repositories; the plan goes to the private state repository. */

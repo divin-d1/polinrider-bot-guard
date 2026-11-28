@@ -56,4 +56,10 @@ Going back is only safe for the push that brought the malware: the commit before
 
 Every changed file is scanned again. What could not be cleaned (and workflow files, which are never changed automatically) is listed under "Still to do by hand". The commit goes on `guard/repair/<branch>-<sha7>` and a pull request is opened into the branch. Running again for the same tip reuses the open pull request. Branches under `guard/` are scanned but never reset, deleted or repaired.
 
+Cleaning pull requests go to the default branch and the protected branches only (`repairBranches`). Infected side branches, such as old feature branches or Dependabot branches, are listed in the report: delete them, or merge the cleaned default branch into them.
+
+### Reading every file
+
+A push is checked by reading the targeted files and the files it changed. That is not enough the first time a branch is seen: an old payload can sit in any file. So the first scan of a branch (a new branch in push mode, every branch in the full scan, every branch the sweep has not seen before, and every branch the sweep knows is infected) downloads the commit as one archive and checks every file in memory. Nothing is written to disk or run. Files the archive leaves out (`export-ignore` in `.gitattributes`) are read one by one, so they cannot be used to hide.
+
 The **full scan** (`mode: scan`, or `mode: push` on a `workflow_dispatch` event) does this for every branch of the repository at once and opens one summary issue. It never moves or deletes a branch, so it is the safe first step when installing on a repository that may already be infected.

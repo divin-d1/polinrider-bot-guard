@@ -27,17 +27,52 @@ test('the sweep resets an infected branch to the last clean tip it saw', async (
   assert.equal(run.totals.checked, 0, 'unchanged branches are not checked again');
 });
 
-test('a branch infected before the first sweep gets a cleaning pull request, not a reset', async () => {
+test('already infected: main gets a cleaning pull request, side branches are listed, one summary issue', async () => {
   const gh = new FakeGitHub();
-  gh.refs.set('main', gh.commit(null, { 'a.js': 'export {};\n' }));
+  const main = gh.commit(null, { 'a.js': 'export {};\n', init: samples.loaderGlobal() });
+  gh.refs.set('main', main);
   const evil = gh.commit(null, { 'config.bat': '@echo off\n', 'b.js': 'export {};\n' });
   gh.refs.set('evil', evil);
   const run = await sweep({ gh, owners: ['acme'], stateRepo: 'acme/guard-state' });
   assert.deepEqual(run.errors, []);
   assert.equal(run.totals.repaired, 1);
-  assert.equal(gh.refs.get('evil'), evil);
-  assert.equal(gh.pulls[0].base, 'evil');
-  assert.match(gh.issues[0].body, /Cleaning pull request/);
+  assert.equal(gh.refs.get('main'), main);
+  assert.equal(gh.refs.get('evil'), evil, 'side branch not touched');
+  assert.equal(gh.pulls.length, 1);
+  assert.equal(gh.pulls[0].base, 'main');
+  assert.equal(gh.issues.length, 1, 'one summary issue, not one per branch');
+  assert.match(gh.issues[0].title, /2 infected branch/);
+  assert.match(gh.issues[0].body, /Cleaning pull request: .*pull\/1/);
+  assert.match(gh.issues[0].body, /evil.*Delete it/);
+
+  const again = await sweep({ gh, owners: ['acme'], stateRepo: 'acme/guard-state' });
+  assert.equal(again.totals.checked, 1, 'only the new guard/repair branch is checked');
+  assert.equal(gh.issues.length, 1, 'no repeated reports');
+});
+
+test('the first sweep reads every file; a payload outside the targeted files is found', async () => {
+  const gh = new FakeGitHub();
+  const c1 = gh.commit(null, { 'src/routes/auth.js': 'export const r = 1;' + '\t'.repeat(200) + 'eval(x)\n', '.gitattributes': 'src/hidden.js export-ignore\n', 'src/hidden.js': samples.loaderGlobal() + '\n' });
+  const c2 = gh.commit(c1, { 'README.md': 'docs\n' });
+  gh.exportIgnore = new Set(['src/hidden.js']);
+  gh.refs.set('main', c2);
+  const run = await sweep({ gh, owners: ['acme'], stateRepo: 'acme/guard-state', dryRun: true });
+  assert.equal(run.totals.infected, 1);
+  assert.match(gh.dryRunReport, /src\/routes\/auth\.js.*H-WHITESPACE-HIDE/);
+  assert.match(gh.dryRunReport, /src\/hidden\.js.*PR-RX-001/, 'files left out of the archive are still read');
+});
+
+test('a branch known to be infected is not marked clean by a push that does not touch the payload', async () => {
+  const gh = new FakeGitHub();
+  const c1 = gh.commit(null, { 'src/x.js': 'export {};' + ' '.repeat(200) + 'eval(x)\n', '.github/polinrider-guard.json': '{"repair":"off"}' });
+  gh.refs.set('main', c1);
+  const opts = { gh, owners: ['acme'], stateRepo: 'acme/guard-state' };
+  await sweep(opts);
+  const c2 = gh.commit(c1, { 'README.md': 'more\n' });
+  gh.refs.set('main', c2);
+  const run = await sweep(opts);
+  assert.equal(run.totals.infected, 1, 'still infected');
+  assert.equal(JSON.parse(gh.state).branches['acme/app:main'].clean, undefined);
 });
 
 test('with repair off, the sweep deletes an infected side branch with no clean history', async () => {
@@ -45,6 +80,7 @@ test('with repair off, the sweep deletes an infected side branch with no clean h
   gh.refs.set('main', gh.commit(null, { 'a.js': 'export {};\n', '.github/polinrider-guard.json': '{"repair":"off"}' }));
   gh.refs.set('evil', gh.commit(null, { 'config.bat': '@echo off\n' }));
   const run = await sweep({ gh, owners: ['acme'], stateRepo: 'acme/guard-state' });
+  assert.deepEqual(run.errors, []);
   assert.equal(run.totals.deleted, 1);
   assert.equal(gh.refs.has('evil'), false);
 });

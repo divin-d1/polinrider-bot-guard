@@ -61,6 +61,25 @@ export class GitHub {
     }
   }
 
+  /**
+   * The whole commit as a .tar.gz (one request; GitHub redirects to its download
+   * host with a short-lived link). Returns null when it is larger than maxBytes.
+   */
+  async archive(owner, repo, ref, { maxBytes = 200 * 1024 * 1024 } = {}) {
+    const res = await this.fetch(`${this.baseUrl}/repos/${owner}/${repo}/tarball/${ref}`, {
+      headers: {
+        authorization: `Bearer ${this.token}`,
+        accept: 'application/vnd.github+json',
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'polinrider-bot-guard',
+      },
+    });
+    if (!res.ok) throw new GitHubError(res.status, 'GET', `/repos/${owner}/${repo}/tarball/${ref}`);
+    if (Number(res.headers.get('content-length') ?? 0) > maxBytes) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > maxBytes ? null : buf;
+  }
+
   /** File content at a ref, or null. */
   async file(owner, repo, path, ref) {
     const q = ref ? `?ref=${encodeURIComponent(ref)}` : '';

@@ -1,5 +1,6 @@
 // In-memory GitHub for tests: commits, branches, blobs, issues.
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 
 const sha1 = (s) => createHash('sha1').update(s).digest('hex');
 
@@ -25,6 +26,15 @@ export class FakeGitHub {
     const sha = sha1(JSON.stringify([parent, files, message, this.commits.size]));
     this.commits.set(sha, { files, parent, message, verified });
     return sha;
+  }
+
+  /** Like GitHub's /tarball: every file except those marked export-ignore. */
+  async archive(owner, repo, sha) {
+    this.calls.push(`GET /repos/${owner}/${repo}/tarball/${sha}`);
+    const c = this.commits.get(sha);
+    if (!c) throw Object.assign(new Error('GitHub API 404'), { status: 404 });
+    const files = Object.entries(c.files).filter(([p]) => !(this.exportIgnore ?? new Set()).has(p));
+    return makeTarGz(files, `${owner}-${repo}-${sha.slice(0, 7)}`);
   }
 
   blobSha(content) {
@@ -196,6 +206,45 @@ export class FakeGitHub {
       },
     };
   }
+}
+
+/** Minimal tar.gz writer in GitHub's layout: a global pax header, a top folder, pax headers for long paths. */
+export function makeTarGz(files, top = 'acme-app-1234567') {
+  const blocks = [];
+  const header = (name, size, type) => {
+    const h = Buffer.alloc(512);
+    h.write(name.slice(0, 100), 0);
+    h.write('0000644\0', 100);
+    h.write('0000000\0', 108);
+    h.write('0000000\0', 116);
+    h.write(size.toString(8).padStart(11, '0') + '\0', 124);
+    h.write('00000000000\0', 136);
+    h.write('        ', 148);
+    h.write(type, 156);
+    h.write('ustar\0' + '00', 257);
+    let sum = 0;
+    for (const b of h) sum += b;
+    h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    return h;
+  };
+  const entry = (name, data, type) => {
+    blocks.push(header(name, data.length, type), data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  };
+  entry('pax_global_header', Buffer.from('52 comment=0123456789012345678901234567890123456789\n'), 'g');
+  entry(`${top}/`, Buffer.alloc(0), '5');
+  for (const [path, content] of files) {
+    const name = `${top}/${path}`;
+    const data = Buffer.from(content);
+    if (name.length > 100) {
+      const rec = ` path=${name}\n`;
+      let len = rec.length + 2;
+      if (String(len).length + rec.length !== len) len = String(len + 1).length + rec.length;
+      entry('PaxHeader', Buffer.from(`${len}${rec}`), 'x');
+    }
+    entry(name.slice(0, 100), data, '0');
+  }
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks));
 }
 
 /** Builds known-bad samples at runtime so no test file contains a real signature. */

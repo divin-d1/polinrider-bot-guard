@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Detector, isInfected } from '../src/core/detect.js';
-import { samples } from './fake-github.js';
+import { makeTarGz, samples } from './fake-github.js';
+import { readTarGz } from '../src/core/archive.js';
 
 const d = new Detector();
 const content = (path, text) => d.inspectContent(path, Buffer.from(text));
@@ -57,4 +58,11 @@ test('rules load with a version', () => {
   assert.match(d.rules.version, /^\d{4}\.\d{2}\.\d{2}/);
   assert.ok(d.rules.signatures.length >= 7);
   assert.ok(d.rules.npmPackages.has(samples.badPackage()));
+});
+
+test('tar.gz archives are read in memory, long paths included', () => {
+  const long = 'a/' + 'deep/'.repeat(30) + 'file.js';
+  const files = readTarGz(makeTarGz([['package.json', '{}'], [long, 'x'], ['empty.txt', '']]));
+  assert.deepEqual([...files.keys()], ['package.json', long, 'empty.txt']);
+  assert.equal(files.get(long).toString(), 'x');
 });

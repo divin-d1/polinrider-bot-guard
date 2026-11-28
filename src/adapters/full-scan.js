@@ -9,7 +9,7 @@ import { appendFileSync } from 'node:fs';
 import { Detector, isInfected } from '../core/detect.js';
 import { GitHub } from '../core/github.js';
 import { isMain } from '../core/main.js';
-import { isGuardBranch, Repairer } from '../core/repair.js';
+import { isGuardBranch, Repairer, shouldRepair } from '../core/repair.js';
 import { reportTarget, sendReport } from '../core/report.js';
 import { CommitScanner } from '../core/scan.js';
 import { loadSettings } from '../core/settings.js';
@@ -29,11 +29,11 @@ export async function fullScan({ gh, owner, repo, dryRun = false, detector = new
   for (const b of branches) {
     if (isGuardBranch(b.name)) continue;
     const sha = b.commit.sha;
-    const findings = await scanner.scan(owner, repo, sha, { ignorePaths: settings.ignorePaths });
+    const findings = await scanner.scan(owner, repo, sha, { ignorePaths: settings.ignorePaths, full: true });
     const infected = isInfected(findings);
     const real = findings.filter((f) => f.confidence !== 'info');
     let fix = '';
-    if (infected && settings.repair === 'pr') {
+    if (infected && shouldRepair(settings, b.name, info.default_branch)) {
       const r = await repairer.open(owner, repo, b.name, sha, findings, {
         ignorePaths: settings.ignorePaths,
         rulesVersion: detector.rules.version,
@@ -46,6 +46,8 @@ export async function fullScan({ gh, owner, repo, dryRun = false, detector = new
             ? `cleaning pull request: ${r.url}`
             : `cleaning branch \`${r.branch}\`, open the pull request: ${r.url}`;
       if (r?.manual.length) fix += ` · ${r.manual.length} item(s) to do by hand`;
+    } else if (infected && settings.repair === 'pr') {
+      fix = 'side branch: delete it, or merge the cleaned default branch into it';
     } else if (infected) {
       fix = 'repair is off; clean it by hand';
     }

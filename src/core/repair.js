@@ -7,7 +7,7 @@
 // repairContent() is pure and fully tested; Repairer does the GitHub calls.
 import { basename } from 'node:path';
 import { isInfected } from './detect.js';
-import { matches } from './settings.js';
+import { isProtected, matches } from './settings.js';
 
 const DELETE_RULES = /^(PR-FN-|H-FAKE-FONT)/;
 const WORKFLOW_DIR = /^\.github\/workflows\//;
@@ -251,3 +251,11 @@ export function renderPullBody({ branch, sha, changes, manual, rulesVersion }) {
 }
 
 export const isGuardBranch = (branch) => branch.startsWith('guard/');
+
+/** Whether this branch gets a cleaning pull request (old side branches are better deleted). */
+export const shouldRepair = (settings, branch, defaultBranch) =>
+  settings.repair === 'pr' &&
+  (settings.repairBranches === 'all' || branch === defaultBranch || isProtected(settings, branch));
+
+export const SIDE_BRANCH_ADVICE =
+  'Infected side branch: no cleaning pull request (those go to the default and protected branches). Delete it, or merge the cleaned default branch into it.';

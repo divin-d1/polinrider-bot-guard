@@ -4,7 +4,7 @@ import { Detector, isInfected } from './detect.js';
 import { ZERO_SHA } from './github.js';
 import { decide } from './policy.js';
 import { Remediator } from './remediate.js';
-import { isGuardBranch, Repairer } from './repair.js';
+import { isGuardBranch, Repairer, shouldRepair, SIDE_BRANCH_ADVICE } from './repair.js';
 import { renderReport, reportTarget, sendReport } from './report.js';
 import { CommitScanner } from './scan.js';
 import { isProtected, loadSettings } from './settings.js';
@@ -29,7 +29,8 @@ export async function handlePush(gh, event, { detector = new Detector(), dryRun 
   const settings = await loadSettings(gh, owner, repo, trustedRef);
   const scanner = new CommitScanner(gh, detector);
   const since = before && before !== ZERO_SHA ? before : null;
-  const findings = await scanner.scan(owner, repo, after, { since, ignorePaths: settings.ignorePaths });
+  // A new branch has nothing to diff against: read every file once.
+  const findings = await scanner.scan(owner, repo, after, { since, ignorePaths: settings.ignorePaths, full: !since });
 
   let allVerified = null;
   if (settings.requireVerifiedCommits && isProtected(settings, branch) && since) {
@@ -60,7 +61,7 @@ export async function handlePush(gh, event, { detector = new Detector(), dryRun 
     // the infection is older than the push and going further back would throw
     // away real work, so a cleaning pull request is opened instead.
     const target = await fix.cleanTarget(scanner, owner, repo, since, { depth: 0, ignorePaths: settings.ignorePaths });
-    if (!target && settings.repair === 'pr')
+    if (!target && shouldRepair(settings, branch, event.repository.default_branch))
       repair = await new Repairer(gh, detector, { dryRun }).open(owner, repo, branch, after, findings, {
         ignorePaths: settings.ignorePaths,
         rulesVersion: detector.rules.version,
@@ -73,6 +74,8 @@ export async function handlePush(gh, event, { detector = new Detector(), dryRun 
       did = repair.prOpened
         ? 'The commit before this push was already infected, so a pull request that removes the malware was opened. The branch is still infected until it is merged.'
         : 'The commit before this push was already infected, so a cleaning branch was prepared. The branch is still infected until it is merged.';
+    } else if (!isDefault(branch) && settings.repair === 'pr') {
+      did = SIDE_BRANCH_ADVICE;
     } else if (!isDefault(branch)) {
       await fix.remove(owner, repo, branch);
       did = 'No clean commit was found nearby, so the branch was deleted. The commits stay reachable by id.';

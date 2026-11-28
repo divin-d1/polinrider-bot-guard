@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2026-11-28)
+- **Every file is read the first time a branch is seen** (and while it is known to be infected): one archive download per branch, checked in memory. Before, a first scan read only the targeted files and the last commit's files, so an old payload in an ordinary code file could be missed. Files left out of the archive by `export-ignore` are read one by one.
+- A branch the sweep knows is infected is no longer marked clean by a later push that does not touch the payload.
+- **Cleaning pull requests only for the default and protected branches** (new setting `repairBranches`, `"protected"` by default, `"all"` for every branch). Infected side branches are listed for you to delete.
+- The sweep opens **one summary issue per run** for branches that were already infected, instead of one issue per branch. A new infection of a clean branch still gets its own report naming the pusher.
+
 ## 0.2.2 (2026-11-28)
 - The sweep accepts one token per owner (secret `GUARD_TOKENS`, lines of `owner=token`), so each account and organisation can use its own fine-grained token. `GUARD_TOKEN` is still used for the state repository and for owners without their own line.
 
