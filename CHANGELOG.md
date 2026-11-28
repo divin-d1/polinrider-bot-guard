@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-11-28)
+- Authorised pushers are compared case-insensitively, like GitHub usernames.
 - AGENTS.md / CLAUDE.md for AI-assisted contributors; docs/install-with-ai.md, a prompt that makes an AI assistant install the guard in a repository.
 - This repository protects itself: own guard settings (only the maintainer may push to main), CODEOWNERS, CodeQL scanning, Dependabot for workflow actions, actions pinned to commit ids.
 
