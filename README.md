@@ -143,7 +143,7 @@ To report a new variant, open an issue with the commit id and the file names (ne
 Tests use Node's built-in test runner and an in-memory fake GitHub, so they need no network or token:
 
 ```sh
-node --test test/
+node --test test/*.test.js
 ```
 
 They also run on every push in GitHub Actions (Node 20 and 22).

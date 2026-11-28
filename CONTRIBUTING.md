@@ -14,7 +14,7 @@ Thanks for helping. The most valuable contributions are **new detections** and *
 
 ## Running tests
 ```sh
-node --test test/
+node --test test/*.test.js
 ```
 Node 20 or newer. No network or token needed.
 

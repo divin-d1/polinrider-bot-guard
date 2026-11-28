@@ -32,6 +32,10 @@ export class FakeGitHub {
     return this.request('GET', path, undefined, opts);
   }
 
+  async all(path) {
+    return (await this.get(path)) ?? [];
+  }
+
   async file(owner, repo, path, ref) {
     const sha = this.refs.get(ref) ?? ref;
     return this.commits.get(sha)?.files[path] ?? null;

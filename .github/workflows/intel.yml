@@ -20,7 +20,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Test with the new list
-        run: node --test test/
+        run: node --test test/*.test.js
       - name: Commit the new list
         run: |
           if git diff --quiet rules/packages.json; then echo "No change."; exit 0; fi

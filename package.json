@@ -10,7 +10,7 @@
   "bin": { "polinrider-gate": "src/adapters/gate.js" },
   "files": ["src", "rules", "intel", "action.yml", "README.md", "LICENSE"],
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test test/*.test.js",
     "gate": "node src/adapters/gate.js .",
     "sweep": "node src/adapters/sweep.js",
     "intel": "node intel/update.js"
