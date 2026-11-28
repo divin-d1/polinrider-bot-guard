@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.2 (2026-11-28)
+- The sweep accepts one token per owner (secret `GUARD_TOKENS`, lines of `owner=token`), so each account and organisation can use its own fine-grained token. `GUARD_TOKEN` is still used for the state repository and for owners without their own line.
+
 ## 0.2.1 (2026-11-28)
 - Sweep dry runs write `dry-run-report.md` (every infected branch and the planned action) to the private state repository, since public logs show counts only.
 - The sweep can stay in dry-run mode on its schedule with the variable `GUARD_DRY_RUN` = `true`.

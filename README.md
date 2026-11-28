@@ -104,9 +104,9 @@ Add an owner to `GUARD_OWNERS` and every repository it has, including ones creat
 2. Create a **private** repository for state and reports, for example `your-name/guard-state`.
 3. Create the token:
    - **One owner:** a fine-grained token for that owner, all repositories, with **Contents**, **Workflows**, **Issues** and **Pull requests** read/write.
-   - **Several owners** (your account and organisations): fine-grained tokens are limited to one owner, so use a classic token with the `repo` and `workflow` scopes. Each organisation may need to allow classic tokens or approve it (and authorise it for SSO if the organisation uses it).
+   - **Several owners** (your account and organisations): fine-grained tokens are limited to one owner. Either make one fine-grained token per owner (recommended: each token reaches less) or one classic token with the `repo` and `workflow` scopes. Organisations may need to allow or approve the token type (and authorise it for SSO if they use it).
    - The account that owns the token must have write access to every repository it protects.
-4. In the fork, Settings → Secrets and variables → Actions: secret `GUARD_TOKEN`; variables `GUARD_OWNERS` (for example `your-name,your-org`), `GUARD_STATE_REPO` (for example `your-name/guard-state`) and `GUARD_DRY_RUN` = `true`.
+4. In the fork, Settings → Secrets and variables → Actions: secret `GUARD_TOKEN` (the token of the owner of the state repository, or the classic token); with one token per owner, also the secret `GUARD_TOKENS` with one line per other owner, like `your-org=github_pat_…`; variables `GUARD_OWNERS` (for example `your-name,your-org`), `GUARD_STATE_REPO` (for example `your-name/guard-state`) and `GUARD_DRY_RUN` = `true`.
 5. Actions → sweep → **Run workflow**. With `GUARD_DRY_RUN` on, nothing changes; read `dry-run-report.md` in the state repository: every infected branch and what a real run would do.
 6. Delete the `GUARD_DRY_RUN` variable. The next run (within 10 minutes) acts: branches it saw clean are reset when they get infected; branches that were already infected get a cleaning pull request.
 

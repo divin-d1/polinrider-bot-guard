@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sweep } from '../src/adapters/sweep.js';
+import { parseTokens, sweep } from '../src/adapters/sweep.js';
 import { FakeGitHub, samples } from './fake-github.js';
 
 test('the sweep resets an infected branch to the last clean tip it saw', async () => {
@@ -60,4 +60,26 @@ test('a dry run changes nothing and writes its plan to the private state reposit
   assert.equal(gh.issues.length + gh.pulls.length, 0);
   assert.equal(gh.state, undefined, 'state is not saved');
   assert.match(gh.dryRunReport, /acme\/app.*main.*init.*PR-FN-005/);
+});
+
+test('each owner can use its own token; state and reports use the main token', async () => {
+  const org = new FakeGitHub({ owner: 'acme' });
+  const c1 = org.commit(null, { 'a.js': 'export {};\n' });
+  org.refs.set('main', c1);
+  const mine = new FakeGitHub({ owner: 'me', repo: 'guard-state' });
+  const opts = { gh: mine, ghFor: (o) => (o === 'acme' ? org : mine), owners: ['acme'], stateRepo: 'me/guard-state' };
+  assert.deepEqual((await sweep(opts)).errors, []);
+  const c2 = org.commit(c1, { init: samples.loaderGlobal() });
+  org.refs.set('main', c2);
+  const run = await sweep(opts);
+  assert.deepEqual(run.errors, []);
+  assert.equal(org.refs.get('main'), c1, 'reset with the owner token');
+  assert.equal(org.issues.length, 0);
+  assert.equal(mine.issues.length, 1, 'report in the state repository with the main token');
+  assert.ok(mine.state, 'state saved with the main token');
+});
+
+test('extra tokens are parsed per owner, case-insensitively', () => {
+  const t = parseTokens('Hustlers-ERP=tok1\n other-org = tok2 ,bad-line,=x');
+  assert.deepEqual([...t], [['hustlers-erp', 'tok1'], ['other-org', 'tok2']]);
 });

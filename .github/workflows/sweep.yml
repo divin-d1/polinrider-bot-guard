@@ -1,5 +1,6 @@
 # Scheduled sweep over every account listed in the GUARD_OWNERS variable.
 # Needs: secret GUARD_TOKEN, variables GUARD_OWNERS and GUARD_STATE_REPO.
+# Optional: secret GUARD_TOKENS with one "owner=token" line per extra owner (fine-grained tokens cover one owner each).
 # Skips quietly until they are set, so forks do not fail.
 name: sweep
 on:
@@ -46,6 +47,7 @@ jobs:
         run: node src/adapters/sweep.js
         env:
           GUARD_TOKEN: ${{ secrets.GUARD_TOKEN }}
+          GUARD_TOKENS: ${{ secrets.GUARD_TOKENS }} # optional: one "owner=token" per line
           GUARD_OWNERS: ${{ vars.GUARD_OWNERS }}
           GUARD_STATE_REPO: ${{ vars.GUARD_STATE_REPO }}
           # dry run when started with the box ticked, or while the variable GUARD_DRY_RUN is "true"

@@ -4,7 +4,9 @@
 // It is the safety net for missed push events and for repositories without the
 // push Action. It handles malware only: who may push where is enforced on push.
 //
-// Env: GUARD_TOKEN       token with Contents + Workflows (read/write) and Issues (write)
+// Env: GUARD_TOKEN       token with Contents, Workflows, Issues, Pull requests (read/write); used for the
+//                        state repository and for every owner without its own token
+//      GUARD_TOKENS      optional, one "owner=token" per line: fine-grained tokens cover one owner each
 //      GUARD_OWNERS      comma-separated users/organisations, e.g. "divin-d1,my-org"
 //      GUARD_STATE_REPO  private "owner/name" repository for state and reports
 //      GUARD_DRY_RUN     "true" to change nothing; the plan is written to dry-run-report.md in the state repository
@@ -20,7 +22,12 @@ import { isMain } from '../core/main.js';
 
 const MAX_CLEAN_BLOBS = 8000;
 
-export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = null, detector = new Detector() }) {
+/**
+ * @param {object} o
+ * @param {any} o.gh            client for the state repository (and every owner without its own token)
+ * @param {(owner: string) => any} [o.ghFor]  client per owner; fine-grained tokens cover one owner each
+ */
+export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = false, selfRepo = null, detector = new Detector() }) {
   const [stateOwner, stateName] = stateRepo.split('/');
   const errors = [];
   const totals = { repos: 0, branches: 0, checked: 0, infected: 0, reset: 0, repaired: 0, deleted: 0, alerts: 0 };
@@ -30,20 +37,21 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
     ? JSON.parse(Buffer.from(stateFile.content, 'base64').toString('utf8'))
     : { branches: {}, cleanBlobs: [], keepalive: null };
   const cleanBlobs = new Set(state.cleanBlobs ?? []);
-  const scanner = new CommitScanner(gh, detector, { cleanBlobs });
-  const fix = new Remediator(gh, { dryRun });
-  const repairer = new Repairer(gh, detector, { dryRun });
   const live = new Set();
   const plan = []; // dry run: what a real run would do, per branch
 
   for (const owner of owners) {
+    const og = ghFor(owner);
+    const scanner = new CommitScanner(og, detector, { cleanBlobs });
+    const fix = new Remediator(og, { dryRun });
+    const repairer = new Repairer(og, detector, { dryRun });
     let repos;
     try {
-      const account = await gh.get(`/users/${owner}`);
+      const account = await og.get(`/users/${owner}`);
       repos =
         account.type === 'Organization'
-          ? await gh.all(`/orgs/${owner}/repos?type=all`)
-          : (await gh.all('/user/repos?affiliation=owner')).filter((r) => r.owner.login === owner);
+          ? await og.all(`/orgs/${owner}/repos?type=all`)
+          : (await og.all('/user/repos?affiliation=owner')).filter((r) => r.owner.login === owner);
     } catch (e) {
       errors.push(`${owner}: ${e.detail ?? e.message}`);
       continue;
@@ -53,8 +61,8 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
       let settings;
       let branches;
       try {
-        settings = await loadSettings(gh, owner, r.name, r.default_branch);
-        branches = await gh.all(`/repos/${owner}/${r.name}/branches`);
+        settings = await loadSettings(og, owner, r.name, r.default_branch);
+        branches = await og.all(`/repos/${owner}/${r.name}/branches`);
       } catch (e) {
         errors.push(`${owner}/${r.name}: ${e.detail ?? e.message}`);
         continue;
@@ -89,7 +97,7 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
                 rulesVersion: detector.rules.version,
               });
             if (target) {
-              const cmp = await gh.get(`/repos/${owner}/${r.name}/compare/${target}...${sha}`, { allow404: true });
+              const cmp = await og.get(`/repos/${owner}/${r.name}/compare/${target}...${sha}`, { allow404: true });
               discarded = (cmp?.commits ?? []).map((c) => `- \`${c.sha}\` ${c.commit.message.split('\n')[0]}`);
               await fix.reset(owner, r.name, b.name, target);
               did = `Branch moved back to clean commit \`${target}\`.`;
@@ -115,7 +123,7 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
           } else if (isSelf) {
             did = 'This is the guard repository itself; it is never changed automatically. Fix it by hand.';
           }
-          const pusher = await lastPusher(gh, owner, r.name, b.name);
+          const pusher = await lastPusher(og, owner, r.name, b.name);
           const report = renderReport({
             owner,
             repo: r.name,
@@ -131,7 +139,10 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
             mentionPusher: settings.mentionPusher,
             rulesVersion: detector.rules.version,
           });
-          if (!dryRun) await sendReport(gh, settings.reportRepo ?? stateRepo, report);
+          if (!dryRun) {
+            const target = settings.reportRepo ?? stateRepo;
+            await sendReport(target === stateRepo ? gh : ghFor(target.split('/')[0]), target, report);
+          }
           else plan.push(`| \`${owner}/${r.name}\` | \`${b.name}\` | ${findings.filter((f) => f.confidence === 'high').map((f) => `\`${f.path}\` ${f.rule}`).join('<br>')} | ${did} |`);
           st.alerted = st.seen === sha || !st.seen ? sha : st.alerted;
           if (st.seen !== st.clean) st.seen = sha;
@@ -158,6 +169,22 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
     });
   }
   return { totals, errors };
+}
+
+/**
+ * Extra tokens, one per owner: lines (or commas) of "owner=token".
+ * Owners without a line use GUARD_TOKEN. @returns {Map<string, string>} lower-cased owner -> token
+ */
+export function parseTokens(text) {
+  const out = new Map();
+  for (const part of text.split(/[\n,]/)) {
+    const i = part.indexOf('=');
+    if (i < 1) continue;
+    const owner = part.slice(0, i).trim().toLowerCase();
+    const token = part.slice(i + 1).trim();
+    if (owner && token) out.set(owner, token);
+  }
+  return out;
 }
 
 /** Dry runs change nothing in the scanned repositories; the plan goes to the private state repository. */
@@ -206,13 +233,17 @@ async function keepalive(gh, selfRepo, state) {
 if (isMain(import.meta.url)) {
   const owners = (process.env.GUARD_OWNERS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const stateRepo = process.env.GUARD_STATE_REPO ?? '';
+  const tokens = parseTokens(process.env.GUARD_TOKENS ?? '');
   if (!process.env.GUARD_TOKEN || !owners.length || !/^[\w.-]+\/[\w.-]+$/.test(stateRepo)) {
     console.error('Set GUARD_TOKEN, GUARD_OWNERS and GUARD_STATE_REPO.');
     process.exit(2);
   }
   try {
+    const gh = new GitHub({ token: process.env.GUARD_TOKEN });
+    const clients = new Map([...tokens].map(([o, t]) => [o, new GitHub({ token: t })]));
     const { totals, errors } = await sweep({
-      gh: new GitHub({ token: process.env.GUARD_TOKEN }),
+      gh,
+      ghFor: (owner) => clients.get(owner.toLowerCase()) ?? gh,
       owners,
       stateRepo,
       dryRun: process.env.GUARD_DRY_RUN === 'true',
