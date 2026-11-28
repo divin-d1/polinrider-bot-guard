@@ -25,6 +25,7 @@ test('unauthorised clean push to a protected branch is held', () => {
   const settings = { ...DEFAULTS, authorizedPushers: ['bob'] };
   assert.equal(decide({ ...base, branch: 'main', settings }).action, 'hold');
   assert.equal(decide({ ...base, branch: 'main', pusher: 'bob', settings }).action, 'none');
+  assert.equal(decide({ ...base, branch: 'main', pusher: 'Bob', settings }).action, 'none', 'usernames are case-insensitive');
   assert.equal(decide({ ...base, branch: 'feature/x', settings }).action, 'none');
   assert.equal(decide({ ...base, branch: 'main', settings: { ...settings, unauthorizedPush: 'report' } }).action, 'report');
 });

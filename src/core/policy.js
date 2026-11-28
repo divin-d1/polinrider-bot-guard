@@ -25,7 +25,9 @@ export function decide({ findings, branch, pusher, allVerified, byBot, settings 
   if (medium && settings.suspicious === 'reset') return { action: 'reset', reason: 'Suspicious code found.' };
 
   if (isProtected(settings, branch)) {
-    const listed = settings.authorizedPushers.length === 0 || (pusher !== null && settings.authorizedPushers.includes(pusher));
+    // GitHub usernames are case-insensitive.
+    const allowed = settings.authorizedPushers.map((u) => u.toLowerCase());
+    const listed = allowed.length === 0 || (pusher !== null && allowed.includes(pusher.toLowerCase()));
     const signed = !settings.requireVerifiedCommits || allVerified === true;
     if (!listed || !signed) {
       const why = !listed
