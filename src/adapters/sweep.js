@@ -12,6 +12,7 @@
 import { Detector, isInfected } from '../core/detect.js';
 import { GitHub, refPath } from '../core/github.js';
 import { Remediator } from '../core/remediate.js';
+import { isGuardBranch, Repairer } from '../core/repair.js';
 import { renderReport, sendReport } from '../core/report.js';
 import { CommitScanner } from '../core/scan.js';
 import { loadSettings } from '../core/settings.js';
@@ -22,7 +23,7 @@ const MAX_CLEAN_BLOBS = 8000;
 export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = null, detector = new Detector() }) {
   const [stateOwner, stateName] = stateRepo.split('/');
   const errors = [];
-  const totals = { repos: 0, branches: 0, checked: 0, infected: 0, reset: 0, deleted: 0, alerts: 0 };
+  const totals = { repos: 0, branches: 0, checked: 0, infected: 0, reset: 0, repaired: 0, deleted: 0, alerts: 0 };
 
   const stateFile = await gh.get(`/repos/${stateOwner}/${stateName}/contents/state.json`, { allow404: true });
   const state = stateFile
@@ -31,6 +32,7 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
   const cleanBlobs = new Set(state.cleanBlobs ?? []);
   const scanner = new CommitScanner(gh, detector, { cleanBlobs });
   const fix = new Remediator(gh, { dryRun });
+  const repairer = new Repairer(gh, detector, { dryRun });
   const live = new Set();
 
   for (const owner of owners) {
@@ -75,11 +77,16 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
           const isSelf = selfRepo === `${owner}/${r.name}`;
           let did = 'Reported only (report mode). Nothing was changed.';
           let discarded = [];
-          if (settings.mode === 'reset' && !isSelf) {
-            const target =
-              st.clean && st.clean !== sha
-                ? st.clean
-                : await fix.cleanTarget(scanner, owner, r.name, sha, { ignorePaths: settings.ignorePaths });
+          let repair = null;
+          if (settings.mode === 'reset' && !isSelf && !isGuardBranch(b.name)) {
+            // Go back only to a tip this sweep saw clean. Without one (first run,
+            // old infection) open a cleaning pull request so no work is lost.
+            const target = st.clean && st.clean !== sha ? st.clean : null;
+            if (!target && settings.repair === 'pr')
+              repair = await repairer.open(owner, r.name, b.name, sha, findings, {
+                ignorePaths: settings.ignorePaths,
+                rulesVersion: detector.rules.version,
+              });
             if (target) {
               const cmp = await gh.get(`/repos/${owner}/${r.name}/compare/${target}...${sha}`, { allow404: true });
               discarded = (cmp?.commits ?? []).map((c) => `- \`${c.sha}\` ${c.commit.message.split('\n')[0]}`);
@@ -87,6 +94,11 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
               did = `Branch moved back to clean commit \`${target}\`.`;
               Object.assign(st, { seen: target, clean: target });
               totals.reset++;
+            } else if (repair) {
+              did = repair.prOpened
+                ? 'The branch was already infected, so a pull request that removes the malware was opened.'
+                : 'The branch was already infected, so a cleaning branch was prepared.';
+              totals.repaired++;
             } else if (b.name !== r.default_branch) {
               await fix.remove(owner, r.name, b.name);
               did = 'No clean commit was found nearby, so the branch was deleted. The commits stay reachable by id.';
@@ -95,6 +107,8 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
             } else {
               did = 'No clean commit was found nearby on the default branch. Push a cleaning commit by hand.';
             }
+          } else if (isGuardBranch(b.name)) {
+            did = 'This is a guard branch; it is never changed automatically. Check it by hand.';
           } else if (isSelf) {
             did = 'This is the guard repository itself; it is never changed automatically. Fix it by hand.';
           }
@@ -110,6 +124,7 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
             findings,
             discarded,
             heldBranch: null,
+            repair,
             mentionPusher: settings.mentionPusher,
             rulesVersion: detector.rules.version,
           });
@@ -179,7 +194,7 @@ if (isMain(import.meta.url)) {
     });
     console.log(
       `sweep: ${totals.repos} repos, ${totals.branches} branches, ${totals.checked} new tips, ${totals.infected} infected, ` +
-        `${totals.reset} reset, ${totals.deleted} deleted, ${totals.alerts} reports, ${errors.length} errors (details in the state repository)`,
+        `${totals.reset} reset, ${totals.repaired} repair PRs, ${totals.deleted} deleted, ${totals.alerts} reports, ${errors.length} errors (details in the state repository)`,
     );
     if (errors.length) process.exitCode = 1;
   } catch (e) {

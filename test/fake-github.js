@@ -12,6 +12,9 @@ export class FakeGitHub {
     this.commits = new Map(); // sha -> { files: {path: content}, parent, message, verified }
     this.refs = new Map(); // branch -> sha
     this.issues = [];
+    this.pulls = [];
+    this.trees = new Map(); // tree id -> files (trees created through the API)
+    this.pullsAllowed = true; // false = like a repository that does not let Actions open PRs
     this.calls = [];
   }
 
@@ -109,8 +112,42 @@ export class FakeGitHub {
       return null;
     }
     if (method === 'POST' && path === `${base}/git/refs`) {
-      this.refs.set(body.ref.replace('refs/heads/', ''), body.sha);
+      const name = body.ref.replace('refs/heads/', '');
+      if (this.refs.has(name)) throw Object.assign(new Error('GitHub API 422'), { status: 422 });
+      this.refs.set(name, body.sha);
       return { ref: body.ref };
+    }
+    if (method === 'GET' && (m = path.match(new RegExp(`^${base}/git/commits/(\\w+)$`)))) {
+      if (!this.commits.has(m[1])) return notFound();
+      return { sha: m[1], tree: { sha: `tree-${m[1]}` } };
+    }
+    if (method === 'POST' && path === `${base}/git/trees`) {
+      const baseFiles = this.trees.get(body.base_tree) ?? this.commits.get(body.base_tree.replace(/^tree-/, ''))?.files ?? {};
+      const files = { ...baseFiles };
+      for (const e of body.tree) {
+        if (e.sha === null) delete files[e.path];
+        else files[e.path] = e.content;
+      }
+      const id = sha1('tree:' + JSON.stringify(files));
+      this.trees.set(id, files);
+      return { sha: id };
+    }
+    if (method === 'POST' && path === `${base}/git/commits`) {
+      const files = this.trees.get(body.tree);
+      const sha = sha1(JSON.stringify([body.parents, files, body.message, this.commits.size]));
+      this.commits.set(sha, { files, parent: body.parents[0], message: body.message, verified: false });
+      return { sha };
+    }
+    if (path.split('?')[0] === `${base}/pulls`) {
+      if (method === 'GET') {
+        const head = decodeURIComponent(new URL('http://x' + path).searchParams.get('head') ?? '').split(':')[1];
+        return this.pulls.filter((p) => p.head === head);
+      }
+      if (method === 'POST') {
+        if (!this.pullsAllowed) throw Object.assign(new Error('GitHub API 403'), { status: 403 });
+        this.pulls.push(body);
+        return { html_url: `https://github.com/${this.owner}/${this.repo}/pull/${this.pulls.length}` };
+      }
     }
     if (method === 'POST' && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/issues$/))) {
       this.issues.push({ repo: `${m[1]}/${m[2]}`, ...body });
@@ -118,6 +155,8 @@ export class FakeGitHub {
     }
     // --- endpoints used by the sweep ---
     const bare = path.split('?')[0];
+    if (method === 'GET' && bare === base)
+      return { name: this.repo, owner: { login: this.owner }, default_branch: this.defaultBranch, private: this.isPrivate };
     if (method === 'GET' && bare === `/users/${this.owner}`) return { login: this.owner, type: 'Organization' };
     if (method === 'GET' && bare === `/orgs/${this.owner}/repos`)
       return [{ name: this.repo, owner: { login: this.owner }, default_branch: this.defaultBranch, archived: false, private: this.isPrivate }];

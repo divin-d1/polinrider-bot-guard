@@ -4,6 +4,7 @@ import { Detector, isInfected } from './detect.js';
 import { ZERO_SHA } from './github.js';
 import { decide } from './policy.js';
 import { Remediator } from './remediate.js';
+import { isGuardBranch, Repairer } from './repair.js';
 import { renderReport, reportTarget, sendReport } from './report.js';
 import { CommitScanner } from './scan.js';
 import { isProtected, loadSettings } from './settings.js';
@@ -50,13 +51,28 @@ export async function handlePush(gh, event, { detector = new Detector(), dryRun 
   let did = 'Reported only. Nothing was changed.';
   let heldBranch = null;
   let discarded = [];
+  let repair = null;
 
-  if (decision.action === 'reset') {
-    const target = await fix.cleanTarget(scanner, owner, repo, since, { ignorePaths: settings.ignorePaths });
+  if (decision.action === 'reset' && isGuardBranch(branch)) {
+    did = 'This is a guard branch; it is never changed automatically. Check it by hand.';
+  } else if (decision.action === 'reset') {
+    // Go back only to the commit before this push: if that one is infected too,
+    // the infection is older than the push and going further back would throw
+    // away real work, so a cleaning pull request is opened instead.
+    const target = await fix.cleanTarget(scanner, owner, repo, since, { depth: 0, ignorePaths: settings.ignorePaths });
+    if (!target && settings.repair === 'pr')
+      repair = await new Repairer(gh, detector, { dryRun }).open(owner, repo, branch, after, findings, {
+        ignorePaths: settings.ignorePaths,
+        rulesVersion: detector.rules.version,
+      });
     if (target) {
       discarded = await commitsBetween(gh, owner, repo, target, after);
       await fix.reset(owner, repo, branch, target);
       did = `Branch moved back to clean commit \`${target}\`.`;
+    } else if (repair) {
+      did = repair.prOpened
+        ? 'The commit before this push was already infected, so a pull request that removes the malware was opened. The branch is still infected until it is merged.'
+        : 'The commit before this push was already infected, so a cleaning branch was prepared. The branch is still infected until it is merged.';
     } else if (!isDefault(branch)) {
       await fix.remove(owner, repo, branch);
       did = 'No clean commit was found nearby, so the branch was deleted. The commits stay reachable by id.';
@@ -79,12 +95,13 @@ export async function handlePush(gh, event, { detector = new Detector(), dryRun 
     findings,
     discarded,
     heldBranch,
+    repair,
     mentionPusher: settings.mentionPusher,
     rulesVersion: detector.rules.version,
   });
   const target = reportTarget(settings, owner, repo, event.repository.private === true);
   const url = dryRun ? null : await sendReport(gh, target, report).catch(() => null);
-  return { ...decision, did, heldBranch, infected: isInfected(findings), findings, reportUrl: url, report };
+  return { ...decision, did, heldBranch, repair, infected: isInfected(findings), findings, reportUrl: url, report };
 }
 
 async function commitsBetween(gh, owner, repo, from, to) {

@@ -6,8 +6,10 @@ Copy everything in the box below into Claude Code, Cursor, Copilot Chat or any c
 Install PolinRider Bot Guard (https://github.com/divin-d1/polinrider-bot-guard) in this repository.
 Follow these steps exactly and do not run any project code, installs or builds locally.
 
-1. SAFETY FIRST. Before editing anything, check this repository for PolinRider signs and
-   report them to me instead of continuing if any are found:
+1. SAFETY FIRST. Before editing anything, check this repository for PolinRider signs.
+   If any are found, list them for me and continue: the guard's full scan will open
+   cleaning pull requests for them after installation. Do not run, install or build anything.
+   Signs:
    - a file named `init`, `temp_auto_push.bat`, `temp_interactive_push.bat`, `config.bat`
      or `branch_structure.json`; fonts with extensions .lkf .lfk .fml .orc .llf
    - package.json scripts starting with `node <file> &&` (for example `node init && ...`)
@@ -18,8 +20,8 @@ Follow these steps exactly and do not run any project code, installs or builds l
 
 2. PUSH PROTECTION. Create `.github/workflows/polinrider-guard.yml`:
    name: polinrider-guard
-   on: { push: {} }
-   permissions: { contents: write, issues: write }
+   on: { push: {}, workflow_dispatch: {} }
+   permissions: { contents: write, issues: write, pull-requests: write }
    jobs:
      guard:
        runs-on: ubuntu-latest
@@ -49,6 +51,11 @@ Follow these steps exactly and do not run any project code, installs or builds l
    me the diff. Do not push to main directly.
 
 6. Tell me what only I can do in GitHub:
+   - Settings → Actions → General → Workflow permissions: tick "Allow GitHub Actions to
+     create and approve pull requests" (so the guard can open cleaning pull requests).
+   - After merging the install pull request: Actions → polinrider-guard → Run workflow.
+     This full scan checks every branch and opens a cleaning pull request for each infected
+     one. Review those on GitHub and merge them; never check out an infected branch.
    - If the push to main must also be undone when workflow files change: create a token with
      Contents + Workflows read/write and save it as the secret GUARD_TOKEN, then add
      `token: ${{ secrets.GUARD_TOKEN }}` to the push step.
@@ -62,4 +69,4 @@ Follow these steps exactly and do not run any project code, installs or builds l
 ## What the assistant should end with
 - One pull request with the workflow, the gate steps and the settings file.
 - A short list of what you must do yourself in GitHub (secret, ruleset, sweep).
-- If step 1 found anything: no changes, and a list of the suspicious files. Clean those first (see the README).
+- If step 1 found anything: the list of suspicious files, and the reminder to run the full scan after merging so the guard opens cleaning pull requests for them.

@@ -27,12 +27,24 @@ test('the sweep resets an infected branch to the last clean tip it saw', async (
   assert.equal(run.totals.checked, 0, 'unchanged branches are not checked again');
 });
 
-test('the sweep deletes an infected side branch with no clean history', async () => {
+test('a branch infected before the first sweep gets a cleaning pull request, not a reset', async () => {
   const gh = new FakeGitHub();
   gh.refs.set('main', gh.commit(null, { 'a.js': 'export {};\n' }));
+  const evil = gh.commit(null, { 'config.bat': '@echo off\n', 'b.js': 'export {};\n' });
+  gh.refs.set('evil', evil);
+  const run = await sweep({ gh, owners: ['acme'], stateRepo: 'acme/guard-state' });
+  assert.deepEqual(run.errors, []);
+  assert.equal(run.totals.repaired, 1);
+  assert.equal(gh.refs.get('evil'), evil);
+  assert.equal(gh.pulls[0].base, 'evil');
+  assert.match(gh.issues[0].body, /Cleaning pull request/);
+});
+
+test('with repair off, the sweep deletes an infected side branch with no clean history', async () => {
+  const gh = new FakeGitHub();
+  gh.refs.set('main', gh.commit(null, { 'a.js': 'export {};\n', '.github/polinrider-guard.json': '{"repair":"off"}' }));
   gh.refs.set('evil', gh.commit(null, { 'config.bat': '@echo off\n' }));
   const run = await sweep({ gh, owners: ['acme'], stateRepo: 'acme/guard-state' });
   assert.equal(run.totals.deleted, 1);
   assert.equal(gh.refs.has('evil'), false);
-  assert.ok(gh.refs.has('main'));
 });

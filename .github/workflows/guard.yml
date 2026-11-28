@@ -2,9 +2,11 @@
 name: guard
 on:
   push:
+  workflow_dispatch: # "Run workflow" = full scan of every branch
 permissions:
   contents: write
   issues: write
+  pull-requests: write
 jobs:
   guard:
     runs-on: ubuntu-latest

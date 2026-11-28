@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 (2026-11-28)
+- **Cleaning pull requests.** When malware is found but the commit before the push is infected too (the guard was installed after the infection, or the infection is older), the guard no longer goes further back or deletes the branch. It opens a pull request that removes the malware and keeps all other work. Setting `repair` (`"pr"` by default, `"off"` for the old behaviour).
+- **Full scan** for installing on a repository that may already be infected: `mode: scan`, or the "Run workflow" button with `mode: push`. Checks every branch, opens one cleaning pull request per infected branch and one summary issue, never moves or deletes a branch.
+- Push mode only moves a branch back to the commit right before the push (it used to walk up to three commits back). The sweep only moves back to a tip it saw clean.
+- Branches under `guard/` are never reset, deleted or repaired.
+- The workflow needs `pull-requests: write`, and the repository setting "Allow GitHub Actions to create and approve pull requests". Without it the cleaning branch is still pushed and the report links to it.
+
 ## 0.1.2 (2026-11-28)
 - Authorised pushers are compared case-insensitively, like GitHub usernames.
 - AGENTS.md / CLAUDE.md for AI-assisted contributors; docs/install-with-ai.md, a prompt that makes an AI assistant install the guard in a repository.

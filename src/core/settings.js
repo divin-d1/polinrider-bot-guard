@@ -15,6 +15,7 @@
  * @property {string|null} reportRepo           "owner/name" for reports; null = the repository itself if private
  * @property {boolean} mentionPusher
  * @property {string[]} ignorePaths             path patterns never scanned
+ * @property {'pr'|'off'} repair                when there is no clean commit to go back to: open a pull request that removes the malware
  */
 
 /** @type {Settings} */
@@ -28,12 +29,14 @@ export const DEFAULTS = Object.freeze({
   reportRepo: null,
   mentionPusher: true,
   ignorePaths: [],
+  repair: 'pr',
 });
 
 const ENUMS = {
   mode: ['reset', 'report'],
   suspicious: ['report', 'reset'],
   unauthorizedPush: ['hold', 'report'],
+  repair: ['pr', 'off'],
 };
 
 /** Validates a parsed settings object and keeps only known, well-typed keys. */

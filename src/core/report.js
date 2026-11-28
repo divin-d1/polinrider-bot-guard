@@ -11,6 +11,7 @@
  * @param {import('./detect.js').Finding[]} r.findings
  * @param {string[]} [r.discarded]   commits taken off the branch
  * @param {string|null} [r.heldBranch]
+ * @param {{ url: string|null, prOpened: boolean, manual: string[] }|null} [r.repair]  cleaning pull request
  * @param {boolean} r.mentionPusher
  * @param {string} r.rulesVersion
  */
@@ -30,6 +31,17 @@ export function renderReport(r) {
     rows.length ? ['| File | Finding | Confidence | Rule |', '| --- | --- | --- | --- |', ...rows].join('\n') : '_No file findings._',
     '',
     r.heldBranch ? `The pushed commits are kept on \`${r.heldBranch}\`. An authorised person can review and merge them.\n` : '',
+    r.repair
+      ? [
+          !r.repair.url
+            ? `**Cleaning pull request:** would be opened with ${r.repair.changes?.length ?? 0} fix(es) (dry run).`
+            : r.repair.prOpened
+            ? `**Cleaning pull request:** ${r.repair.url}. Review the diff on GitHub and merge it; the rest of the work on the branch is kept.`
+            : `**Cleaning branch ready:** ${r.repair.url}. GitHub did not let the guard open the pull request (allow it in Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"), so open it from that link.`,
+          r.repair.manual.length ? `\nStill to do by hand:\n${r.repair.manual.map((m) => `- ${m}`).join('\n')}` : '',
+          '',
+        ].join('\n')
+      : '',
     r.discarded?.length ? `**Commits taken off the branch** (recover real work by hand, without the payload):\n${r.discarded.join('\n')}\n` : '',
     '### What to do now',
     r.findings.some((f) => f.confidence === 'high')

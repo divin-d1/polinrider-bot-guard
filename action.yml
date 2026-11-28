@@ -7,7 +7,7 @@ branding:
 
 inputs:
   mode:
-    description: '"push" reacts to the current push (use on: push). "gate" scans a folder and fails the job when malware is found (use before install or build).'
+    description: '"push" reacts to the current push (use on: push); on workflow_dispatch or schedule it runs the full scan instead. "scan" checks every branch and opens pull requests that remove the malware, never moving or deleting a branch. "gate" scans a folder and fails the job when malware is found (use before install or build).'
     required: false
     default: push
   token:
@@ -40,7 +40,10 @@ runs:
           exit 2
         fi
         case "$GUARD_MODE" in
-          push) node "$GITHUB_ACTION_PATH/src/adapters/push.js" ;;
+          push)
+            if [ "$GITHUB_EVENT_NAME" = "push" ]; then node "$GITHUB_ACTION_PATH/src/adapters/push.js"
+            else node "$GITHUB_ACTION_PATH/src/adapters/full-scan.js"; fi ;;
+          scan) node "$GITHUB_ACTION_PATH/src/adapters/full-scan.js" ;;
           gate) node "$GITHUB_ACTION_PATH/src/adapters/gate.js" "$INPUT_PATH" ;;
-          *) echo "Unknown mode: use push or gate." >&2; exit 2 ;;
+          *) echo "Unknown mode: use push, scan or gate." >&2; exit 2 ;;
         esac

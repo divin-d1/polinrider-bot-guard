@@ -19,6 +19,7 @@ In push mode the repository file is read at the commit **before** the push. A pu
 | `reportRepo` | `"owner/name"` or `null` | `null` | Where reports are opened as issues. `null` means the repository itself when it is private; for public repositories nothing is opened (to avoid publishing details), so set this to a private repository. The sweep falls back to its state repository. |
 | `mentionPusher` | `true`, `false` | `true` | @mention the pushing account in the report so GitHub notifies them. |
 | `ignorePaths` | patterns | `[]` | Paths never scanned, for example `vendor/**` or test fixtures. |
+| `repair` | `"pr"`, `"off"` | `"pr"` | When malware is found but there is no clean commit to go back to (the branch was already infected before the push, or before the first sweep): open a pull request that removes it. `off` restores the old behaviour: delete a side branch, only report the default branch. |
 
 ## Examples
 

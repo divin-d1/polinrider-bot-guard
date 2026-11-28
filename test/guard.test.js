@@ -37,13 +37,15 @@ test('a clean push to a feature branch does nothing', async () => {
   assert.equal(gh.issues.length, 0);
 });
 
-test('a new infected branch with no clean history is deleted', async () => {
+test('a new infected branch with no clean history gets a cleaning pull request', async () => {
   const gh = new FakeGitHub();
-  const c1 = gh.commit(null, { 'temp_auto_push.bat': '@echo off\n' });
+  const c1 = gh.commit(null, { 'temp_auto_push.bat': '@echo off\n', 'src/a.js': 'export {};\n' });
   gh.refs.set('evil', c1);
   const result = await handlePush(gh, gh.pushEvent('evil', '0'.repeat(40), c1));
   assert.equal(result.action, 'reset');
-  assert.equal(gh.refs.has('evil'), false);
+  assert.equal(gh.refs.get('evil'), c1);
+  assert.equal(gh.pulls.length, 1);
+  assert.deepEqual(Object.keys(gh.commits.get(gh.refs.get(gh.pulls[0].head)).files), ['src/a.js']);
 });
 
 test('an unauthorised clean push to main is moved to a held branch', async () => {

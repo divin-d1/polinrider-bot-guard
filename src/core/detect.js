@@ -23,9 +23,10 @@ const FONT_MAGIC = {
 const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json']);
 const SCRIPT_EXT = new Set(['.bat', '.cmd', '.ps1', '.vbs']);
 const CHAIN_RE = /api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed\.binance\.org|bsc-rpc\.publicnode\.com/;
+const C2_PATH_RE = /\.vercel\.app\/settings\/(mac|linux|win)/;
 export const MAX_BYTES = 4 * 1024 * 1024;
 
-const isConfig = (name) =>
+export const isConfig = (name) =>
   /\.config\.(c|m)?(j|t)s$/.test(name) || ['app.js', 'App.js', 'index.js', 'truffle.js', 'api.js'].includes(name);
 
 export class Detector {
@@ -61,6 +62,16 @@ export class Detector {
     );
   }
 
+  /** Whether one line of code carries a known PolinRider marker, command server or loader. */
+  maliciousLine(line) {
+    return (
+      this.rules.signatures.some((s) => s.re.test(line)) ||
+      this.rules.domains.some((d) => d.re.test(line)) ||
+      C2_PATH_RE.test(line) ||
+      CHAIN_RE.test(line)
+    );
+  }
+
   /** Content checks. @param {string} path @param {Buffer} buf @returns {Finding[]} */
   inspectContent(path, buf) {
     const name = basename(path);
@@ -80,7 +91,7 @@ export class Detector {
     if (!docs) {
       for (const s of this.rules.signatures) if (s.re.test(text)) hit(s.id, 'Known PolinRider code.');
       for (const d of this.rules.domains) if (d.re.test(text)) hit(d.id, 'Known PolinRider command server address.');
-      if (/\.vercel\.app\/settings\/(mac|linux|win)/.test(text))
+      if (C2_PATH_RE.test(text))
         hit('H-C2-PATH', 'Downloads a script from a PolinRider-style address.');
     }
 

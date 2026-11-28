@@ -30,14 +30,19 @@ PolinRider Bot Guard takes the action for you, within seconds of the push.
 
 | Situation | What the guard does |
 | --- | --- |
-| A push contains malware | Moves the branch back to the commit before the push (or the nearest clean parent). If the branch never had a clean commit, it deletes the branch (never the default branch). Opens a report. |
+| A push brings malware | Moves the branch back to the commit before the push, exactly as it was. Opens a report. |
+| The branch was already infected before the push (for example the guard was installed after the infection) | Never goes further back, because that would throw away real work. Instead it opens a **pull request that removes the malware** (deletes the planted files, cuts the hidden code out of config files, removes `node init &&` from scripts) and keeps everything else. Opens a report with the link. |
 | A clean push to a protected branch (e.g. `main`) by someone who is not authorised, or without a verified signature | Moves the pushed commits to `guard/held/<branch>-<id>`, puts the protected branch back, and reports with a link to the held branch. Nothing is lost. |
 | Suspicious but not certain code | Reports it (or resets, if you choose). |
 | Everything else | Nothing. |
 
 Every report says which repository, branch and commit, **which GitHub account pushed** (from GitHub's push data, not from the commit author, which the malware fakes), what was found in which file, what the guard did, and what to do next. The pusher is @mentioned, so GitHub notifies them. See an [example report](docs/example-report.md).
 
-The guard only moves branch pointers. It never rewrites, reverts or deletes commits, so everything stays recoverable by commit id.
+The guard only moves branch pointers and proposes cleaning pull requests. It never rewrites history, so everything stays recoverable by commit id.
+
+### Installing on a repository that may already be infected
+
+Run the **full scan** once right after installing: Actions → polinrider-guard → **Run workflow**. It checks every branch, never moves or deletes anything, opens one cleaning pull request per infected branch and one summary issue. Review the diffs on GitHub (do not check the infected branches out), merge them, and the repository is clean; from then on push mode keeps it clean.
 
 ## Quick start (5 minutes)
 
@@ -51,9 +56,11 @@ Add `.github/workflows/polinrider-guard.yml`:
 name: polinrider-guard
 on:
   push:
+  workflow_dispatch:     # the "Run workflow" button = full scan of every branch
 permissions:
-  contents: write   # to move branches back
-  issues: write     # to open reports
+  contents: write        # to move branches back
+  issues: write          # to open reports
+  pull-requests: write   # to open cleaning pull requests
 jobs:
   guard:
     runs-on: ubuntu-latest
@@ -62,6 +69,8 @@ jobs:
         with:
           mode: push
 ```
+
+Also turn on **Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create and approve pull requests"**. Without it GitHub refuses the cleaning pull request; the guard then pushes the cleaning branch and puts a one-click link in the report instead.
 
 That is enough for most repositories. GitHub does not let the default job token change branches when the push also changed workflow files; to cover that case too, create a token with **Contents** and **Workflows** read/write access, save it as the secret `GUARD_TOKEN`, and add `token: ${{ secrets.GUARD_TOKEN }}`.
 
@@ -168,8 +177,8 @@ They also run on every push in GitHub Actions (Node 22 and 24).
 
 ```
 rules/              detection rules (JSON). polinrider.json is hand-curated; packages.json is updated daily
-src/core/           detection, settings, decisions, scanning through the API, branch actions, reports
-src/adapters/       push.js (Action push mode), sweep.js (scheduled), gate.js (build check)
+src/core/           detection, settings, decisions, scanning through the API, branch actions, repair pull requests, reports
+src/adapters/       push.js (Action push mode), full-scan.js (first-run scan), sweep.js (scheduled), gate.js (build check)
 intel/update.js     daily threat update
 test/               tests with an in-memory GitHub
 action.yml          the GitHub Action

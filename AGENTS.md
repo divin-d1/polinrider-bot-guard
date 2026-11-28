@@ -28,10 +28,12 @@ PolinRider Bot Guard detects repository malware (starting with the PolinRider ca
 | `src/core/remediate.js` | Reset, hold, delete branch; find the nearest clean commit. |
 | `src/core/report.js` | Report text and issue creation. |
 | `src/core/guard.js` | `handlePush()`: one push end to end. |
+| `src/core/repair.js` | Cleaning pull requests: `repairContent()` (pure, per file), `planRepair()`, `Repairer.open()` (commit on `guard/repair/*` + PR). |
 | `src/core/main.js` | `isMain()`: direct-run detection that works through npx. |
 | `src/adapters/push.js` | GitHub Action push mode. |
 | `src/adapters/gate.js` | Build gate CLI / Action gate mode. |
 | `src/adapters/sweep.js` | Scheduled sweep over accounts and organisations. |
+| `src/adapters/full-scan.js` | First-run scan of every branch of one repository: repair PRs + one summary issue, never moves branches. |
 | `intel/update.js` | Daily malicious-package update from GitHub advisories. |
 | `test/` | `node:test` tests with an in-memory GitHub (`fake-github.js`). |
 

@@ -10,7 +10,7 @@
    - every file the push changed.
 4. A pure function (`src/core/policy.js`) decides: `none`, `reset`, `hold` or `report`.
 5. The action:
-   - **reset**: the target is the commit before the push if it is clean, otherwise the nearest clean first parent (up to 3 back). PolinRider amends and force-pushes, so "before" is usually your exact original commit. With no clean target, a side branch is deleted; the default branch is left alone and reported.
+   - **reset**: the branch goes back to the commit before the push if that commit is clean. PolinRider amends and force-pushes, so "before" is usually your exact original commit. If "before" is infected too, the infection is older than this push: the guard opens a cleaning pull request instead (see "Repair" below), so no work is lost. With `repair: "off"`, a side branch is deleted and the default branch is only reported.
    - **hold**: the new commits get their own branch `guard/held/<branch>-<id>`, then the protected branch goes back to "before".
 6. A report is opened as an issue (see `reportRepo`).
 
@@ -20,7 +20,7 @@ The guard ignores pushes made by itself and by `github-actions[bot]`, so it neve
 
 The sweep runs on a schedule and looks at the tip of every branch of every repository owned by the accounts in `GUARD_OWNERS`. It remembers, per branch, the last tip it saw and the last clean tip, in `state.json` in the private state repository. A branch whose tip has not changed is skipped, and file contents already known clean are cached by blob id, so a run over hundreds of branches stays well within API limits.
 
-When a tip is infected, the sweep resets the branch to the last clean tip it saw (or the nearest clean parent). The sweep handles malware only: rules about who may push to protected branches need the push data, so they are enforced in push mode. The sweep finds the pushing account from the repository's activity log when GitHub provides it.
+When a tip is infected, the sweep resets the branch to the last clean tip it saw; when it never saw one (first run, older infection) it opens a cleaning pull request instead. The sweep handles malware only: rules about who may push to protected branches need the push data, so they are enforced in push mode. The sweep finds the pushing account from the repository's activity log when GitHub provides it.
 
 GitHub turns off scheduled workflows after 60 days without repository activity; the sweep pushes an empty `keepalive` commit to a `keepalive` branch of its own repository every 25 days to prevent that.
 
@@ -44,3 +44,16 @@ GitHub turns off scheduled workflows after 60 days without repository activity; 
 - `packages.npm`: malicious package names (base64) in hand-curated files, or `npm` (plain names) in the generated `packages.json`.
 
 Matches in Markdown and text files are ignored, so incident write-ups do not trigger the guard.
+
+## Repair: cleaning pull requests
+
+Going back is only safe for the push that brought the malware: the commit before it is exactly what the developer had. When that commit is infected too, the infection is older and going further back would throw away real work. Then the guard builds one commit on top of the infected tip, through the API, that:
+
+- deletes planted files (`init`, the `.bat` push scripts, `branch_structure.json`, fake fonts);
+- cuts code hidden after long runs of spaces and removes lines with known markers or command servers from code and config files;
+- removes `node <file> &&` loaders from package scripts and known malicious packages from `package.json` (regenerate the lockfile afterwards);
+- removes VS Code tasks that run on folder open, and `.gitignore` lines that hide the push script.
+
+Every changed file is scanned again. What could not be cleaned (and workflow files, which are never changed automatically) is listed under "Still to do by hand". The commit goes on `guard/repair/<branch>-<sha7>` and a pull request is opened into the branch. Running again for the same tip reuses the open pull request. Branches under `guard/` are scanned but never reset, deleted or repaired.
+
+The **full scan** (`mode: scan`, or `mode: push` on a `workflow_dispatch` event) does this for every branch of the repository at once and opens one summary issue. It never moves or deletes a branch, so it is the safe first step when installing on a repository that may already be infected.

@@ -32,10 +32,11 @@ export class Remediator {
 
   /**
    * Finds the commit to go back to: the given candidate if clean, else up to
-   * `depth` first parents. Returns null when nothing clean is near.
+   * `depth` first parents (default 0: only the candidate, so no real work is
+   * thrown away). Returns null when nothing clean is near.
    * @param {import('./scan.js').CommitScanner} scanner
    */
-  async cleanTarget(scanner, owner, repo, candidate, { depth = 3, ignorePaths = [] } = {}) {
+  async cleanTarget(scanner, owner, repo, candidate, { depth = 0, ignorePaths = [] } = {}) {
     let sha = candidate && candidate !== ZERO_SHA ? candidate : null;
     for (let i = 0; sha && i <= depth; i++) {
       if (!isInfected(await scanner.scan(owner, repo, sha, { ignorePaths }))) return sha;
