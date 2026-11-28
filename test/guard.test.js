@@ -92,3 +92,19 @@ test('public repositories without a report repository get no public issue', asyn
   assert.equal(gh.refs.get('main'), c1);
   assert.equal(gh.issues.length, 0);
 });
+
+test('fonts are not re-read on every push, only when changed', async () => {
+  const gh = new FakeGitHub();
+  const font = 'wOF2' + 'x'.repeat(20);
+  const c1 = repoWithMain(gh, { 'public/fonts/a.woff2': font });
+  const c2 = gh.commit(c1, { 'src/b.js': 'export const b = 2;\n' });
+  gh.refs.set('main', c2);
+  await handlePush(gh, gh.pushEvent('main', c1, c2));
+  const fontBlob = gh.blobSha(font);
+  assert.ok(!gh.calls.some((c) => c.endsWith(`/git/blobs/${fontBlob}`)), 'unchanged font not fetched');
+
+  const c3 = gh.commit(c2, { 'public/fonts/a.woff2': 'global.x=1' });
+  gh.refs.set('main', c3);
+  const result = await handlePush(gh, gh.pushEvent('main', c2, c3));
+  assert.equal(result.action, 'reset', 'a changed fake font is still caught');
+});

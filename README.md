@@ -1,5 +1,7 @@
 # PolinRider Bot Guard
 
+[![test](https://github.com/divin-d1/polinrider-bot-guard/actions/workflows/test.yml/badge.svg)](https://github.com/divin-d1/polinrider-bot-guard/actions/workflows/test.yml) [![published](https://github.com/divin-d1/polinrider-bot-guard/actions/workflows/published.yml/badge.svg)](https://github.com/divin-d1/polinrider-bot-guard/actions/workflows/published.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)
+
 **Most security tools tell you that your repository was infected. This one puts it back.**
 
 PolinRider Bot Guard watches every push to every branch. When it finds the PolinRider malware (or code that behaves like it), it moves the branch back to its last clean commit, holds unexpected pushes to protected branches, and opens a report that names the GitHub account that really pushed.
@@ -33,7 +35,7 @@ PolinRider Bot Guard takes the action for you, within seconds of the push.
 | Suspicious but not certain code | Reports it (or resets, if you choose). |
 | Everything else | Nothing. |
 
-Every report says which repository, branch and commit, **which GitHub account pushed** (from GitHub's push data, not from the commit author, which the malware fakes), what was found in which file, what the guard did, and what to do next. The pusher is @mentioned, so GitHub notifies them.
+Every report says which repository, branch and commit, **which GitHub account pushed** (from GitHub's push data, not from the commit author, which the malware fakes), what was found in which file, what the guard did, and what to do next. The pusher is @mentioned, so GitHub notifies them. See an [example report](docs/example-report.md).
 
 The guard only moves branch pointers. It never rewrites, reverts or deletes commits, so everything stays recoverable by commit id.
 
@@ -73,7 +75,7 @@ Run the gate before installing dependencies or building:
       - run: npm ci --ignore-scripts
 ```
 
-Outside GitHub Actions (Vercel, Docker, other CI), run the gate with Node 22 or newer before the install step:
+Outside GitHub Actions (Vercel, Docker, other CI), run the gate with Node 18 or newer before the install step:
 
 ```sh
 npx --yes github:divin-d1/polinrider-bot-guard#v0 .
@@ -136,7 +138,8 @@ To report a new variant, open an issue with the commit id and the file names (ne
 - **It reacts, it cannot block.** On GitHub's free plan nothing can refuse a push. Infected code exists on GitHub for the few seconds before the guard runs, and a preview deployment started in that window could still run it. That is why the **gate** belongs in every build. If you can, also use GitHub rulesets (paid plans) to block force-pushes.
 - **It cannot clean the infected computer.** The report tells you which account pushed; that person's machine must be rebuilt and their tokens and sessions revoked from a clean device.
 - **It only sees GitHub.** Malware that never reaches a repository is out of scope.
-- **Very large repositories** are checked partly when GitHub truncates the file list; the report says so.
+- **Very large repositories and pushes** are checked partly when GitHub truncates the file list (over 100,000 files) or the change list (over 300 files). Targeted files are always checked, and the report says so.
+- **Cost in private repositories.** Each push runs a job of about 15 seconds, which GitHub bills as 1 minute in private repositories (the free plan includes 2,000 minutes a month). Public repositories run free. The guard saves no artifacts or caches, so it uses no Actions storage.
 
 ## Running the tests
 

@@ -35,11 +35,24 @@ export class CommitScanner {
     if (tree.truncated)
       findings.push({ path: '(repository)', rule: 'TREE-TRUNCATED', message: 'Repository too large; partly checked.', confidence: 'info' });
 
-    const toRead = new Set([...blobs.keys()].filter((p) => this.detector.alwaysRead(p)));
+    // Targeted files are always read; fonts only on a full scan (they are many
+    // and large) or when the push changed them.
+    const isFont = (p) => /\.(woff2?|ttf|otf)$/i.test(p);
+    const toRead = new Set(
+      [...blobs.keys()].filter((p) => this.detector.alwaysRead(p) && (!since || !isFont(p))),
+    );
     const diff = since
       ? await this.gh.get(`${base}/compare/${since}...${sha}`, { allow404: true })
       : await this.gh.get(`${base}/commits/${sha}`, { allow404: true });
-    for (const f of diff?.files ?? []) if (f.status !== 'removed' && blobs.has(f.filename)) toRead.add(f.filename);
+    const changed = diff?.files ?? [];
+    for (const f of changed) if (f.status !== 'removed' && blobs.has(f.filename)) toRead.add(f.filename);
+    if (changed.length >= 300)
+      findings.push({
+        path: '(push)',
+        rule: 'DIFF-TRUNCATED',
+        message: 'Very large push: GitHub lists only the first 300 changed files. Targeted files were still checked; run the gate in CI for full coverage.',
+        confidence: 'info',
+      });
 
     for (const path of toRead) {
       const e = blobs.get(path);

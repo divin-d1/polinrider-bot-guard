@@ -1,0 +1,47 @@
+# Uses the PUBLISHED Action and npx gate exactly like an outside repository would.
+name: published
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  outside-user:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Make a clean and an infected sample project
+        run: |
+          mkdir -p clean infected
+          echo '{"name":"clean","scripts":{"build":"next build"}}' > clean/package.json
+          echo '{"name":"infected","scripts":{"build":"node init && next build"}}' > infected/package.json
+          echo 'console.log("harmless stand-in")' > infected/init
+      - name: Action gate passes a clean project
+        uses: divin-d1/polinrider-bot-guard@v0
+        with:
+          mode: gate
+          path: clean
+      - name: Action gate stops an infected project
+        id: infected_action
+        continue-on-error: true
+        uses: divin-d1/polinrider-bot-guard@v0
+        with:
+          mode: gate
+          path: infected
+      - name: Expect the infected project to fail
+        if: steps.infected_action.outcome != 'failure'
+        run: echo "::error::The gate did not stop the infected project." && exit 1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: npx gate passes a clean project
+        run: npx --yes github:divin-d1/polinrider-bot-guard#v0 clean
+      - name: npx gate stops an infected project
+        run: |
+          if npx --yes github:divin-d1/polinrider-bot-guard#v0 infected; then
+            echo "::error::npx gate did not stop the infected project."; exit 1
+          fi

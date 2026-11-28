@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem in the guard (private)
+    url: https://github.com/divin-d1/polinrider-bot-guard/security/advisories/new
+    about: Ways to bypass the guard or make it misbehave. Please do not open a public issue.

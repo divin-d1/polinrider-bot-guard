@@ -34,6 +34,11 @@ runs:
         INPUT_PATH: ${{ inputs.path }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}
       run: |
+        major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+        if [ "$major" -lt 18 ]; then
+          echo "PolinRider Bot Guard needs Node 18 or newer on the runner (found: ${major}). Add actions/setup-node before this step." >&2
+          exit 2
+        fi
         case "$GUARD_MODE" in
           push) node "$GITHUB_ACTION_PATH/src/adapters/push.js" ;;
           gate) node "$GITHUB_ACTION_PATH/src/adapters/gate.js" "$INPUT_PATH" ;;

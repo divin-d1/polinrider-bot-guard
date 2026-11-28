@@ -1,0 +1,17 @@
+name: False alarm
+description: The guard reset or held something that was not malicious.
+labels: [false-positive]
+body:
+  - type: input
+    id: rule
+    attributes:
+      label: Rule id from the report
+      placeholder: H-WHITESPACE-HIDE
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What the file is and why it is legitimate
+    validations:
+      required: true

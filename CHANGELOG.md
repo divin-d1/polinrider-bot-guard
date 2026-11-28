@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (2026-11-28)
+- Push mode no longer re-reads unchanged font files on every push (fewer API calls).
+- Reports say when a push was too large for GitHub to list every changed file.
+- Clear error when the runner's Node is older than 18.
+- New `published` workflow tests the released Action and the npx gate exactly as an outside repository uses them.
+- Example report, issue templates for new variants and false alarms, pull request template, badges.
+
 ## 0.1.0 (2026-11-28)
 - Detection engine with PolinRider signatures and behaviour checks.
 - Push mode (GitHub Action): reset infected branches, hold unauthorised pushes to protected branches, reports naming the pushing account.

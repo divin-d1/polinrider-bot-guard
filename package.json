@@ -1,12 +1,12 @@
 {
   "name": "polinrider-bot-guard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Detects PolinRider and similar repository malware, puts infected branches back to their last clean commit and reports who pushed.",
   "type": "module",
   "license": "MIT",
   "author": "divin-d1",
   "repository": { "type": "git", "url": "https://github.com/divin-d1/polinrider-bot-guard.git" },
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=18" },
   "bin": { "polinrider-gate": "src/adapters/gate.js" },
   "files": ["src", "rules", "intel", "action.yml", "README.md", "LICENSE"],
   "scripts": {

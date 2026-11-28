@@ -1,0 +1,25 @@
+name: New PolinRider variant or false negative
+description: The guard missed malware, or you saw a new PolinRider trick.
+labels: [detection]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste a working payload.** Give file names and base64 of short marker strings only. Do not run samples.
+  - type: input
+    id: where
+    attributes:
+      label: Where it was seen
+      description: Public repository and commit id, if you can share them.
+  - type: textarea
+    id: what
+    attributes:
+      label: What was added or changed
+      description: Files, package.json scripts, config files, fonts, .vscode tasks, and so on.
+    validations:
+      required: true
+  - type: textarea
+    id: markers
+    attributes:
+      label: Marker strings (base64)
+      description: 'echo -n "marker" | base64'
