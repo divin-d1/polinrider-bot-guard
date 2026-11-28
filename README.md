@@ -66,14 +66,14 @@ That is enough for most repositories. GitHub does not let the default job token 
 Run the gate before installing dependencies or building:
 
 ```yaml
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: divin-d1/polinrider-bot-guard@v0
         with:
           mode: gate
       - run: npm ci --ignore-scripts
 ```
 
-Outside GitHub Actions (Vercel, Docker, other CI), run the gate with Node 20 or newer before the install step:
+Outside GitHub Actions (Vercel, Docker, other CI), run the gate with Node 22 or newer before the install step:
 
 ```sh
 npx --yes github:divin-d1/polinrider-bot-guard#v0 .
@@ -146,7 +146,7 @@ Tests use Node's built-in test runner and an in-memory fake GitHub, so they need
 node --test test/*.test.js
 ```
 
-They also run on every push in GitHub Actions (Node 20 and 22).
+They also run on every push in GitHub Actions (Node 22 and 24).
 
 ## Roadmap
 

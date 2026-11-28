@@ -6,7 +6,7 @@
   "license": "MIT",
   "author": "divin-d1",
   "repository": { "type": "git", "url": "https://github.com/divin-d1/polinrider-bot-guard.git" },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "bin": { "polinrider-gate": "src/adapters/gate.js" },
   "files": ["src", "rules", "intel", "action.yml", "README.md", "LICENSE"],
   "scripts": {

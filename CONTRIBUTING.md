@@ -16,7 +16,7 @@ Thanks for helping. The most valuable contributions are **new detections** and *
 ```sh
 node --test test/*.test.js
 ```
-Node 20 or newer. No network or token needed.
+Node 22 or newer. No network or token needed.
 
 ## Pull requests
 Explain what you saw in the wild (or why the change is needed), what the rule matches, and how you checked it does not match normal projects.

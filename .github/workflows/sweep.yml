@@ -33,11 +33,11 @@ jobs:
           else
             echo "::notice::Sweep not configured: set secret GUARD_TOKEN and variables GUARD_OWNERS, GUARD_STATE_REPO."
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: steps.cfg.outputs.ready == 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: steps.cfg.outputs.ready == 'true'
         with:
           node-version: '22'
