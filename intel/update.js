@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../src/core/main.js';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'rules', 'packages.json');
 const MAX_PAGES = 400;
@@ -47,7 +48,7 @@ async function fetchAll(token, f = fetch) {
   return all;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url)) {
   const current = JSON.parse(readFileSync(OUT, 'utf8'));
   const names = await fetchAll(process.env.GITHUB_TOKEN);
   if (names.size === 0) {

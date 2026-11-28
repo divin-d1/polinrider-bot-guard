@@ -4,8 +4,8 @@
 //   node src/adapters/gate.js [folder]
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Detector, MAX_BYTES, isInfected } from '../core/detect.js';
+import { isMain } from '../core/main.js';
 
 const SKIP = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', 'out', '.yarn', '.turbo', '.vercel']);
 const CODE = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json']);
@@ -32,7 +32,7 @@ export function scanFolder(root, detector = new Detector()) {
   return findings;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url)) {
   const root = process.argv[2] || process.env.INPUT_PATH || process.cwd();
   const detector = new Detector();
   const findings = scanFolder(root, detector);

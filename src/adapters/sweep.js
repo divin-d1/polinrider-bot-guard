@@ -15,6 +15,7 @@ import { Remediator } from '../core/remediate.js';
 import { renderReport, sendReport } from '../core/report.js';
 import { CommitScanner } from '../core/scan.js';
 import { loadSettings } from '../core/settings.js';
+import { isMain } from '../core/main.js';
 
 const MAX_CLEAN_BLOBS = 8000;
 
@@ -161,7 +162,7 @@ async function keepalive(gh, selfRepo, state) {
   state.keepalive = new Date().toISOString();
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const owners = (process.env.GUARD_OWNERS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const stateRepo = process.env.GUARD_STATE_REPO ?? '';
   if (!process.env.GUARD_TOKEN || !owners.length || !/^[\w.-]+\/[\w.-]+$/.test(stateRepo)) {

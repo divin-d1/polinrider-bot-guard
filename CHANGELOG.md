@@ -4,6 +4,7 @@
 - Push mode no longer re-reads unchanged font files on every push (fewer API calls).
 - Reports say when a push was too large for GitHub to list every changed file.
 - Clear error when the runner's Node is older than 18.
+- Fix: the gate, sweep and intel scripts did nothing when started through npx or npm bin links (found by the new `published` test).
 - New `published` workflow tests the released Action and the npx gate exactly as an outside repository uses them.
 - Example report, issue templates for new variants and false alarms, pull request template, badges.
 
