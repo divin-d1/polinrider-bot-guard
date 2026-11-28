@@ -48,4 +48,5 @@ jobs:
           GUARD_TOKEN: ${{ secrets.GUARD_TOKEN }}
           GUARD_OWNERS: ${{ vars.GUARD_OWNERS }}
           GUARD_STATE_REPO: ${{ vars.GUARD_STATE_REPO }}
-          GUARD_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          # dry run when started with the box ticked, or while the variable GUARD_DRY_RUN is "true"
+          GUARD_DRY_RUN: ${{ (inputs.dry_run || vars.GUARD_DRY_RUN == 'true') && 'true' || 'false' }}

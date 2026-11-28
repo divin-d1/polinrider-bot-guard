@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (2026-11-28)
+- Sweep dry runs write `dry-run-report.md` (every infected branch and the planned action) to the private state repository, since public logs show counts only.
+- The sweep can stay in dry-run mode on its schedule with the variable `GUARD_DRY_RUN` = `true`.
+- Docs: protecting several owners needs a classic token (`repo`, `workflow`); fine-grained tokens cover one owner only.
+
 ## 0.2.0 (2026-11-28)
 - **Cleaning pull requests.** When malware is found but the commit before the push is infected too (the guard was installed after the infection, or the infection is older), the guard no longer goes further back or deletes the branch. It opens a pull request that removes the malware and keeps all other work. Setting `repair` (`"pr"` by default, `"off"` for the old behaviour).
 - **Full scan** for installing on a repository that may already be infected: `mode: scan`, or the "Run workflow" button with `mode: push`. Checks every branch, opens one cleaning pull request per infected branch and one summary issue, never moves or deletes a branch.

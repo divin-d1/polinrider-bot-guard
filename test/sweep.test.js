@@ -48,3 +48,16 @@ test('with repair off, the sweep deletes an infected side branch with no clean h
   assert.equal(run.totals.deleted, 1);
   assert.equal(gh.refs.has('evil'), false);
 });
+
+test('a dry run changes nothing and writes its plan to the private state repository', async () => {
+  const gh = new FakeGitHub();
+  const c1 = gh.commit(null, { 'a.js': 'export {};\n', init: samples.loaderGlobal() });
+  gh.refs.set('main', c1);
+  const run = await sweep({ gh, owners: ['acme'], stateRepo: 'acme/guard-state', dryRun: true });
+  assert.deepEqual(run.errors, []);
+  assert.equal(gh.refs.get('main'), c1);
+  assert.equal(gh.refs.size, 1, 'no repair branch created');
+  assert.equal(gh.issues.length + gh.pulls.length, 0);
+  assert.equal(gh.state, undefined, 'state is not saved');
+  assert.match(gh.dryRunReport, /acme\/app.*main.*init.*PR-FN-005/);
+});

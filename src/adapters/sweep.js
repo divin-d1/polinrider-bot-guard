@@ -7,7 +7,7 @@
 // Env: GUARD_TOKEN       token with Contents + Workflows (read/write) and Issues (write)
 //      GUARD_OWNERS      comma-separated users/organisations, e.g. "divin-d1,my-org"
 //      GUARD_STATE_REPO  private "owner/name" repository for state and reports
-//      GUARD_DRY_RUN     "true" to report without changing anything
+//      GUARD_DRY_RUN     "true" to change nothing; the plan is written to dry-run-report.md in the state repository
 // Logs print counts only, so the sweep can run in a public repository.
 import { Detector, isInfected } from '../core/detect.js';
 import { GitHub, refPath } from '../core/github.js';
@@ -34,6 +34,7 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
   const fix = new Remediator(gh, { dryRun });
   const repairer = new Repairer(gh, detector, { dryRun });
   const live = new Set();
+  const plan = []; // dry run: what a real run would do, per branch
 
   for (const owner of owners) {
     let repos;
@@ -95,9 +96,11 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
               Object.assign(st, { seen: target, clean: target });
               totals.reset++;
             } else if (repair) {
-              did = repair.prOpened
-                ? 'The branch was already infected, so a pull request that removes the malware was opened.'
-                : 'The branch was already infected, so a cleaning branch was prepared.';
+              did = dryRun
+                ? `Would open a pull request that removes the malware (${repair.changes.length} file(s)).`
+                : repair.prOpened
+                  ? 'The branch was already infected, so a pull request that removes the malware was opened.'
+                  : 'The branch was already infected, so a cleaning branch was prepared.';
               totals.repaired++;
             } else if (b.name !== r.default_branch) {
               await fix.remove(owner, r.name, b.name);
@@ -129,6 +132,7 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
             rulesVersion: detector.rules.version,
           });
           if (!dryRun) await sendReport(gh, settings.reportRepo ?? stateRepo, report);
+          else plan.push(`| \`${owner}/${r.name}\` | \`${b.name}\` | ${findings.filter((f) => f.confidence === 'high').map((f) => `\`${f.path}\` ${f.rule}`).join('<br>')} | ${did} |`);
           st.alerted = st.seen === sha || !st.seen ? sha : st.alerted;
           if (st.seen !== st.clean) st.seen = sha;
           totals.alerts++;
@@ -144,6 +148,7 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
   if (selfRepo && !dryRun) await keepalive(gh, selfRepo, state).catch((e) => errors.push(`keepalive: ${e.detail ?? e.message}`));
   state.cleanBlobs = [...cleanBlobs].slice(-MAX_CLEAN_BLOBS);
   state.lastRun = { at: new Date().toISOString(), totals, errors: errors.slice(0, 50), dryRun };
+  if (dryRun) await writeDryRunReport(gh, stateOwner, stateName, totals, plan).catch((e) => errors.push(`dry-run report: ${e.detail ?? e.message}`));
   if (!dryRun) {
     const content = Buffer.from(JSON.stringify(state)).toString('base64');
     await gh.request('PUT', `/repos/${stateOwner}/${stateName}/contents/state.json`, {
@@ -153,6 +158,27 @@ export async function sweep({ gh, owners, stateRepo, dryRun = false, selfRepo = 
     });
   }
   return { totals, errors };
+}
+
+/** Dry runs change nothing in the scanned repositories; the plan goes to the private state repository. */
+async function writeDryRunReport(gh, owner, repo, totals, plan) {
+  const body = [
+    `# Dry run ${new Date().toISOString()}`,
+    '',
+    `${totals.repos} repositories, ${totals.branches} branches, ${totals.infected} infected. Nothing was changed.`,
+    '',
+    plan.length
+      ? ['| Repository | Branch | High-confidence findings | What a real run would do |', '| --- | --- | --- | --- |', ...plan].join('\n')
+      : 'No malware found. A real run would change nothing.',
+    '',
+  ].join('\n');
+  const path = `/repos/${owner}/${repo}/contents/dry-run-report.md`;
+  const existing = await gh.get(path, { allow404: true });
+  await gh.request('PUT', path, {
+    message: 'polinrider-guard dry run',
+    content: Buffer.from(body).toString('base64'),
+    ...(existing?.sha ? { sha: existing.sha } : {}),
+  });
 }
 
 /** Best effort: the account that last pushed to the branch, from repository activity. */

@@ -163,6 +163,13 @@ export class FakeGitHub {
     if (method === 'GET' && bare === `${base}/branches`)
       return [...this.refs].map(([name, sha]) => ({ name, commit: { sha } }));
     if (method === 'GET' && bare === `${base}/activity`) return [{ actor: { login: 'mallory' } }];
+    if ((m = bare.match(/^\/repos\/([^/]+)\/([^/]+)\/contents\/dry-run-report\.md$/))) {
+      if (method === 'GET') return this.dryRunReport ? { sha: 'dr1' } : notFound();
+      if (method === 'PUT') {
+        this.dryRunReport = Buffer.from(body.content, 'base64').toString('utf8');
+        return {};
+      }
+    }
     if ((m = bare.match(/^\/repos\/([^/]+)\/([^/]+)\/contents\/state\.json$/))) {
       if (method === 'GET') return this.state ? { sha: 'state1', content: Buffer.from(this.state).toString('base64') } : notFound();
       if (method === 'PUT') {
