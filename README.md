@@ -4,17 +4,17 @@
 
 **Most security tools tell you that your repository was infected. This one puts it back.**
 
-PolinRider Bot Guard watches every push to every branch. When it finds the PolinRider malware (or code that behaves like it), it moves the branch back to its last clean commit, holds unexpected pushes to protected branches, and opens a report that names the GitHub account that really pushed.
+PolinRider Bot Guard watches every push to every branch. When a push brings the PolinRider malware (or code that behaves like it), it moves the branch back to the commit before the push. When a branch was already infected, it opens a pull request that removes the malware and keeps your work. It holds unexpected pushes to protected branches, and every report names the GitHub account that really pushed.
 
 It is free, open source (MIT) and runs on GitHub Actions. No server is needed.
 
-> **Status:** early (v0.1). PolinRider detection, push protection, scheduled sweep, build gate and daily threat updates work today. A one-click GitHub App is next (see [Roadmap](#roadmap)).
+> **Status:** early (v0.3). Detection, reverting infected pushes, cleaning pull requests, the full scan, the account-wide sweep, the build gate and daily threat updates work today and are tested live on GitHub. A one-click GitHub App is next (see [Roadmap](#roadmap)). Found a new variant or a false alarm? [Open an issue](https://github.com/divin-d1/polinrider-bot-guard/issues/new/choose).
 
 ---
 
 ## Why this exists
 
-[PolinRider](https://github.com/OpenSourceMalware/PolinRider) is a supply-chain campaign that infects developer machines and then spreads through their GitHub access. Once a machine is infected, it:
+PolinRider is a supply-chain campaign linked to North Korea that infects developer machines and then spreads through their GitHub access. OpenSourceMalware counted [over 4,000 infected repositories](https://opensourcemalware.com/blog/polinrider-blast-radius-grows) by July 2026, and [Socket notes](https://socket.dev/blog/polinrider-github-packagist) that GitHub's code search misses private repositories and non-default branches. Once a machine is infected, it:
 
 1. Appends obfuscated loader code to config files (`postcss.config.mjs`, `eslint.config.mjs`, `next.config.*`, `tailwind.config.*` and others).
 2. Adds an `init` or `api.js` loader and changes `package.json` scripts to `node init && <your real command>`, so every build or dev server runs it.
@@ -79,7 +79,7 @@ That is enough for most repositories. GitHub does not let the default job token 
 Run the gate before installing dependencies or building:
 
 ```yaml
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: divin-d1/polinrider-bot-guard@v0
         with:
           mode: gate
@@ -110,7 +110,9 @@ Add an owner to `GUARD_OWNERS` and every repository it has, including ones creat
 5. Actions → sweep → **Run workflow**. With `GUARD_DRY_RUN` on, nothing changes; read `dry-run-report.md` in the state repository: every infected branch and what a real run would do.
 6. Delete the `GUARD_DRY_RUN` variable. The next run (within 10 minutes) acts: branches it saw clean are reset when they get infected; branches that were already infected get a cleaning pull request.
 
-Logs print counts only, so the sweep can run in a public repository. Details stay in the private state repository.
+Logs print counts only, so the sweep can run in a public repository. Details stay in the private state repository: one summary issue per run lists every cleaning pull request, the infected side branches to delete, and suspicious files to review.
+
+GitHub runs scheduled workflows on a best-effort basis: runs can start late or be skipped when GitHub is busy, especially on new repositories. Push mode reacts within seconds and does not depend on the schedule, so use both.
 
 ## Settings
 
@@ -126,7 +128,9 @@ Put settings in `.github/polinrider-guard.json` in a repository, or in `polinrid
   "unauthorizedPush": "hold",
   "reportRepo": "my-org/security-reports",
   "mentionPusher": true,
-  "ignorePaths": ["vendor/**"]
+  "ignorePaths": ["vendor/**"],
+  "repair": "pr",
+  "repairBranches": "protected"
 }
 ```
 
@@ -146,9 +150,23 @@ PolinRider changes often, so the guard uses two layers. Details: [docs/how-it-wo
 1. **Signatures** in `rules/`: known code markers, command-server addresses, file names and malicious packages. Literal values are stored in base64 so the rules never trigger other scanners.
 2. **Behaviour checks** that catch new variants without a known sample: code hidden after hundreds of spaces, `node <file> &&` added in front of package scripts, scripts that download and run code, fake font files, VS Code tasks that run on folder open, config files that talk to blockchain nodes, `.gitignore` entries that hide the push script.
 
+**Every file, the first time.** The first time the guard sees a branch (and while a branch is known to be infected) it downloads the commit as one archive and checks every file in memory; after that, a push is checked by reading the files it changed and the files PolinRider targets. Nothing is cloned to disk or run.
+
+**Strict by default.** A known PolinRider string in any file that is not documentation counts as malware. If you keep security tools, rule files or malware samples that contain these strings on purpose, skip them with `ignorePaths`.
+
 **Daily updates.** The `intel` workflow pulls GitHub's reviewed malware advisories for npm every day and adds new package names to `rules/packages.json` automatically. New code patterns are added through pull requests so a person reviews them: a poisoned feed must never be able to make every installation reset branches.
 
 To report a new variant, open an issue with the commit id and the file names (never paste live payloads), or a pull request to `rules/polinrider.json`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Notifications (Slack, Teams, email)
+
+Reports are GitHub issues and fixes are pull requests labelled `polinrider-guard`, so GitHub's own notifications and apps carry them. In Slack, with the GitHub app installed:
+
+```
+/github subscribe <owner>/<report-repo> issues pulls +label:"polinrider-guard"
+```
+
+The account that pushed is @mentioned in each report, so GitHub notifies it by email too.
 
 ## Limits (read this)
 
@@ -171,6 +189,7 @@ They also run on every push in GitHub Actions (Node 22 and 24).
 ## Roadmap
 
 - **GitHub App**: install with one click on any account or organisation; reacts within seconds with no workflow file in each repository. Self-hostable (Cloudflare Workers or any Node host), with an optional hosted version.
+- Direct webhook alerts (Slack, Discord, Teams) without the GitHub app.
 - More families beyond PolinRider, using the same engine and rule format.
 - Rules for other ecosystems (PyPI, Go, Composer).
 - Signed rule releases so installations can verify updates.

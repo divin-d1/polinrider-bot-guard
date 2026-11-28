@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3 (2026-11-28)
+- Ruleset files to import: `.github/rulesets/protect-main.json` (default branch: pull requests with passing tests only, no force push or deletion) and `.github/rulesets/protect-release-tags.json` (release tags cannot be moved or deleted). This repository uses both.
+- The daily intel update opens a pull request instead of pushing to `main`.
+- Workflow actions updated (checkout 7.0.1, setup-node 7.1.0), still pinned to commit ids.
+- README: current status, Slack notifications, the full first read, strict detection with `ignorePaths`, and a note that GitHub's schedule is best-effort.
+
 ## 0.3.2 (2026-11-28)
 - Detection is strict again for everyone: a known PolinRider string in any non-document file is high confidence. 0.3.1 lowered it to medium on short lines in ordinary files to quiet security tools, but that also let a short-line variant escape cleaning and reverting. Security tools, rule files and samples are skipped per owner with `ignorePaths`; every such finding says so.
 - The sweep now reports suspicious-only (medium) branches in its summary and dry-run report, instead of silently marking them clean. They are never changed, and a note repeats only when the findings change.
