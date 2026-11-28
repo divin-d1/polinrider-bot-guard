@@ -68,13 +68,9 @@ test('tar.gz archives are read in memory, long paths included', () => {
   assert.equal(files.get(long).toString(), 'x');
 });
 
-test('security tools listing PolinRider strings are reported, not treated as infected', () => {
-  const tool = `const MARKERS = [\n  "${samples.v1Marker()}",\n  "${samples.loaderGlobal()}",\n];\n`;
-  const fs = content('scripts/security/scan-polinrider.js', tool);
-  assert.ok(fs.length > 0);
-  assert.ok(!isInfected(fs), 'medium only');
-  assert.ok(fs.every((f) => f.confidence === 'medium'));
-  assert.ok(!isInfected(content('tests/test_scanner.cpp', `TEST(x) { scan("${samples.loaderGlobal()}"); }`)));
-  assert.ok(isInfected(content('vite.config.js', `export default {};\n${samples.loaderGlobal()}`)), 'config files stay high');
-  assert.ok(isInfected(content('.vscode/eslint', samples.loaderGlobal())), 'extension-less loader files stay high');
+test('detection is strict: a known string in any code file counts, short line or not', () => {
+  const tool = `const MARKERS = [\n  "${samples.v1Marker()}",\n];\n`;
+  assert.ok(isInfected(content('scripts/security/scan-polinrider.js', tool)));
+  assert.ok(isInfected(content('src/routes/auth.js', `export const r = 1;\n${samples.loaderGlobal()}\n`)));
+  assert.match(content('src/x.js', tool)[0].message, /ignorePaths/, 'the report says how to skip your own tools');
 });

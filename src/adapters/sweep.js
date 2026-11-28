@@ -87,6 +87,14 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
           });
           if (!isInfected(findings)) {
             Object.assign(st, { seen: sha, clean: sha, alerted: null, infected: false });
+            const medium = [...new Set(findings.filter((f) => f.confidence === 'medium').map((f) => `\`${f.path}\` ${f.rule}`))];
+            const note = medium.join(',');
+            if (medium.length && st.noted !== note) {
+              // Suspicious only: never changed automatically, but always shown.
+              const row = `| \`${owner}/${r.name}\` | \`${b.name}\` | ${medium.join('<br>')} | Suspicious only (medium confidence): nothing changed. Review it. |`;
+              (dryRun ? plan : summary).push(row);
+              if (!dryRun) st.noted = note;
+            }
             continue;
           }
           totals.infected++;
@@ -211,11 +219,11 @@ export function parseTokens(text) {
 /** One issue for every branch that was already infected when the sweep found it. */
 function renderSummary(rows, rulesVersion) {
   return {
-    title: `PolinRider Guard: ${rows.length} infected branch(es) found by the sweep`,
+    title: `PolinRider Guard: ${rows.length} branch(es) need attention`,
     body: [
       'These branches were already infected when the sweep first saw them (or changed while infected), so there was no clean commit to go back to.',
       '',
-      '| Repository | Branch | High-confidence findings | What the guard did |',
+      '| Repository | Branch | Findings | What the guard did |',
       '| --- | --- | --- | --- |',
       ...rows,
       '',
@@ -237,7 +245,7 @@ async function writeDryRunReport(gh, owner, repo, totals, plan) {
     `${totals.repos} repositories, ${totals.branches} branches, ${totals.infected} infected. Nothing was changed.`,
     '',
     plan.length
-      ? ['| Repository | Branch | High-confidence findings | What a real run would do |', '| --- | --- | --- | --- |', ...plan].join('\n')
+      ? ['| Repository | Branch | Findings | What a real run would do |', '| --- | --- | --- | --- |', ...plan].join('\n')
       : 'No malware found. A real run would change nothing.',
     '',
   ].join('\n');

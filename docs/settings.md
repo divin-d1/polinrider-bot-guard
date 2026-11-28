@@ -24,6 +24,14 @@ In push mode the repository file is read at the commit **before** the push. A pu
 
 ## Examples
 
+Skip your own security tools, rule files or malware samples (they contain PolinRider strings on purpose):
+
+```json
+{ "ignorePaths": ["scripts/security/**", "fixtures/**", "rules/**"] }
+```
+
+Put it in `polinrider-guard.json` of your account's or organisation's `.github` repository to apply it to every repository at once.
+
 Report only while you evaluate the guard:
 
 ```json

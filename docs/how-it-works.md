@@ -64,6 +64,6 @@ A push is checked by reading the targeted files and the files it changed. That i
 
 The **full scan** (`mode: scan`, or `mode: push` on a `workflow_dispatch` event) does this for every branch of the repository at once and opens one summary issue. It never moves or deletes a branch, so it is the safe first step when installing on a repository that may already be infected.
 
-## Confidence for known strings
+## Known strings: strict for everyone
 
-PolinRider's payload is packed code on one very long line, or it sits in a loader file (a config file, an extension-less file such as `init`, or `.vscode/*`). Security tools and rule files list the same strings on short, normal lines. So a known string counts as **high** only inside a line longer than 300 characters or in a loader file; elsewhere it is **medium**: reported, never cleaned or reverted. To silence a known tool entirely, add its folder to `ignorePaths`.
+A known PolinRider string in any file that is not documentation (`.md`, `.txt`) is high confidence, wherever it sits. The guard does not guess whether a file "looks like" a security tool, because a variant could look like one too. Owners of security tools, rule collections or malware samples skip those folders with `ignorePaths` in their own settings; the report says so next to each finding. Cleaning pull requests only edit files with high-confidence findings.

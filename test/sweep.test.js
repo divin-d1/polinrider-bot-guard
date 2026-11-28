@@ -41,7 +41,7 @@ test('already infected: main gets a cleaning pull request, side branches are lis
   assert.equal(gh.pulls.length, 1);
   assert.equal(gh.pulls[0].base, 'main');
   assert.equal(gh.issues.length, 1, 'one summary issue, not one per branch');
-  assert.match(gh.issues[0].title, /2 infected branch/);
+  assert.match(gh.issues[0].title, /2 branch\(es\) need attention/);
   assert.match(gh.issues[0].body, /Cleaning pull request: .*pull\/1/);
   assert.match(gh.issues[0].body, /evil.*Delete it/);
 
@@ -118,4 +118,21 @@ test('each owner can use its own token; state and reports use the main token', a
 test('extra tokens are parsed per owner, case-insensitively', () => {
   const t = parseTokens('Hustlers-ERP=tok1\n other-org = tok2 ,bad-line,=x');
   assert.deepEqual([...t], [['hustlers-erp', 'tok1'], ['other-org', 'tok2']]);
+});
+
+test('suspicious-only branches are reported once and never changed', async () => {
+  const gh = new FakeGitHub();
+  const c1 = gh.commit(null, { 'next.config.ts': 'export default { a: "' + 'x'.repeat(800) + '" };\n' });
+  gh.refs.set('main', c1);
+  const opts = { gh, owners: ['acme'], stateRepo: 'acme/guard-state' };
+  const run = await sweep(opts);
+  assert.equal(run.totals.infected, 0);
+  assert.equal(gh.refs.get('main'), c1);
+  assert.equal(gh.pulls.length, 0);
+  assert.equal(gh.issues.length, 1);
+  assert.match(gh.issues[0].body, /next\.config\.ts H-CONFIG-LONG-LINE.*Suspicious only/);
+  const c2 = gh.commit(c1, { 'README.md': 'x\n' });
+  gh.refs.set('main', c2);
+  await sweep(opts);
+  assert.equal(gh.issues.length, 1, 'not repeated while nothing new');
 });

@@ -24,7 +24,6 @@ const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json']
 const SCRIPT_EXT = new Set(['.bat', '.cmd', '.ps1', '.vbs']);
 const CHAIN_RE = /api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed\.binance\.org|bsc-rpc\.publicnode\.com/;
 const C2_PATH_RE = /\.vercel\.app\/settings\/(mac|linux|win)/;
-const PACKED_LINE = 300; // characters; real payloads are thousands long
 export const MAX_BYTES = 4 * 1024 * 1024;
 
 export const isConfig = (name) =>
@@ -90,28 +89,13 @@ export class Detector {
     const docs = ext === '.md' || ext === '.txt';
 
     if (!docs) {
-      // PolinRider's payload is packed code on one very long line, or sits in a
-      // loader file (config, extension-less file, .vscode). A known string on a
-      // normal-length line elsewhere is how security tools list indicators, so
-      // it is only "medium": reported, never cleaned or reverted automatically.
-      const lines = text.split(/\r?\n/);
-      const loader = isConfig(name) || !ext || /(^|\/)\.vscode\//.test(path);
-      const where = (re) => (loader || lines.some((l) => l.length > PACKED_LINE && re.test(l)) ? 'high' : 'medium');
-      const listed = 'Known PolinRider string on a normal line: looks like a security tool\'s indicator list. Review it.';
-      for (const s of this.rules.signatures)
-        if (s.re.test(text)) {
-          const c = where(s.re);
-          hit(s.id, c === 'high' ? 'Known PolinRider code.' : listed, c);
-        }
-      for (const d of this.rules.domains)
-        if (d.re.test(text)) {
-          const c = where(d.re);
-          hit(d.id, c === 'high' ? 'Known PolinRider command server address.' : listed, c);
-        }
-      if (C2_PATH_RE.test(text)) {
-        const c = where(C2_PATH_RE);
-        hit('H-C2-PATH', c === 'high' ? 'Downloads a script from a PolinRider-style address.' : listed, c);
-      }
+      // Strict for everyone: a known string in any non-document file is malware.
+      // Security tools that list these strings are the one known false alarm;
+      // their owners skip them with ignorePaths, so detection stays as strong as possible.
+      const hint = ' If this file is your own security tool listing indicators, add it to ignorePaths.';
+      for (const s of this.rules.signatures) if (s.re.test(text)) hit(s.id, 'Known PolinRider code.' + hint);
+      for (const d of this.rules.domains) if (d.re.test(text)) hit(d.id, 'Known PolinRider command server address.' + hint);
+      if (C2_PATH_RE.test(text)) hit('H-C2-PATH', 'Downloads a script from a PolinRider-style address.' + hint);
     }
 
     if (name === '.gitignore') {

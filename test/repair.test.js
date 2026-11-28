@@ -148,13 +148,25 @@ test('full scan dry run changes nothing', async () => {
 
 test('a cleaning pull request never edits a suspicious-only file', async () => {
   const gh = new FakeGitHub();
-  const tool = `const MARKERS = ["${samples.loaderGlobal()}"];\n`;
+  const longLine = 'export default { a: "' + 'x'.repeat(800) + '" };\n'; // medium: very long config line
   const c1 = gh.commit(null, { init: samples.loaderGlobal(), 'src/a.js': 'export {};\n' });
-  const c2 = gh.commit(c1, { 'scripts/scan.js': tool });
+  const c2 = gh.commit(c1, { 'next.config.ts': longLine });
   gh.refs.set('main', c2);
   const result = await handlePush(gh, gh.pushEvent('main', c1, c2));
   const files = gh.commits.get(gh.refs.get(gh.pulls[0].head)).files;
   assert.equal(files.init, undefined);
-  assert.equal(files['scripts/scan.js'], tool, 'the security tool is untouched');
-  assert.ok(result.repair.manual.some((m) => m.includes('scripts/scan.js')));
+  assert.equal(files['next.config.ts'], longLine, 'suspicious file untouched');
+  assert.ok(result.repair.manual.some((m) => m.includes('next.config.ts')));
+});
+
+test('a security tool listed in ignorePaths is neither flagged nor edited', async () => {
+  const gh = new FakeGitHub();
+  const tool = `const MARKERS = ["${samples.loaderGlobal()}"];\n`;
+  const settings = JSON.stringify({ ignorePaths: ['scripts/security/**'] });
+  const c1 = gh.commit(null, { init: samples.loaderGlobal(), '.github/polinrider-guard.json': settings });
+  const c2 = gh.commit(c1, { 'scripts/security/scan.js': tool });
+  gh.refs.set('main', c2);
+  const result = await handlePush(gh, gh.pushEvent('main', c1, c2));
+  assert.ok(!result.findings.some((f) => f.path.startsWith('scripts/security/')));
+  assert.equal(gh.commits.get(gh.refs.get(gh.pulls[0].head)).files['scripts/security/scan.js'], tool);
 });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 (2026-11-28)
+- Detection is strict again for everyone: a known PolinRider string in any non-document file is high confidence. 0.3.1 lowered it to medium on short lines in ordinary files to quiet security tools, but that also let a short-line variant escape cleaning and reverting. Security tools, rule files and samples are skipped per owner with `ignorePaths`; every such finding says so.
+- The sweep now reports suspicious-only (medium) branches in its summary and dry-run report, instead of silently marking them clean. They are never changed, and a note repeats only when the findings change.
+- Cleaning pull requests still only edit files with high-confidence findings.
+
 ## 0.3.1 (2026-11-28)
 - Fewer false alarms from security tools: a known PolinRider string on a normal-length line of an ordinary file (how scanners and rule files list indicators) is now medium confidence: reported, never cleaned or reverted. Inside packed code (a line over 300 characters) or in a loader file (config files, extension-less files, `.vscode/*`) it stays high. Found by the first full dry run over 66 repositories.
 - Cleaning pull requests only edit files with high-confidence findings; suspicious-only files are listed for review and left untouched.
