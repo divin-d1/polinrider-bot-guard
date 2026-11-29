@@ -7,7 +7,7 @@ branding:
 
 inputs:
   mode:
-    description: '"push" reacts to the current push (use on: push); on workflow_dispatch or schedule it runs the full scan instead. "scan" checks every branch and opens pull requests that remove the malware, never moving or deleting a branch. "gate" scans a folder and fails the job when malware is found (use before install or build).'
+    description: '"push" reacts to the current push (use on: push); on workflow_dispatch or schedule it runs the full scan instead. "scan" checks every branch and opens pull requests that remove the malware, never moving or deleting a branch. "gate" scans a folder and fails the job when malware is found (use before install or build). "sweep" checks every repository and branch of the accounts in "owners" (run it on a schedule from a public repository with a token in "token").'
     required: false
     default: push
   token:
@@ -18,6 +18,14 @@ inputs:
     description: Folder to scan in gate mode.
     required: false
     default: .
+  owners:
+    description: 'Sweep mode: comma-separated accounts and organisations to protect, e.g. "my-org".'
+    required: false
+    default: ''
+  state-repo:
+    description: 'Sweep mode: private "owner/name" repository for state and reports.'
+    required: false
+    default: ''
   dry-run:
     description: '"true" reports what would happen without changing anything.'
     required: false
@@ -33,6 +41,8 @@ runs:
         INPUT_TOKEN: ${{ inputs.token }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_OWNERS: ${{ inputs.owners }}
+        INPUT_STATE_REPO: ${{ inputs.state-repo }}
       run: |
         major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
         if [ "$major" -lt 18 ]; then
@@ -44,6 +54,14 @@ runs:
             if [ "$GITHUB_EVENT_NAME" = "push" ]; then node "$GITHUB_ACTION_PATH/src/adapters/push.js"
             else node "$GITHUB_ACTION_PATH/src/adapters/full-scan.js"; fi ;;
           scan) node "$GITHUB_ACTION_PATH/src/adapters/full-scan.js" ;;
+          sweep)
+            # A token from the job (the default) cannot see other repositories:
+            # the sweep needs a personal or app token passed in "token".
+            GUARD_TOKEN="${GUARD_TOKEN:-$INPUT_TOKEN}" \
+            GUARD_OWNERS="${GUARD_OWNERS:-$INPUT_OWNERS}" \
+            GUARD_STATE_REPO="${GUARD_STATE_REPO:-$INPUT_STATE_REPO}" \
+            GUARD_DRY_RUN="${GUARD_DRY_RUN:-$INPUT_DRY_RUN}" \
+              node "$GITHUB_ACTION_PATH/src/adapters/sweep.js" ;;
           gate) node "$GITHUB_ACTION_PATH/src/adapters/gate.js" "$INPUT_PATH" ;;
-          *) echo "Unknown mode: use push, scan or gate." >&2; exit 2 ;;
+          *) echo "Unknown mode: use push, scan, sweep or gate." >&2; exit 2 ;;
         esac

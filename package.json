@@ -1,6 +1,6 @@
 {
   "name": "polinrider-bot-guard",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Detects PolinRider and similar repository malware, puts infected branches back to their last clean commit and reports who pushed.",
   "type": "module",
   "license": "MIT",

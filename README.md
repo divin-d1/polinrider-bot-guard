@@ -98,17 +98,40 @@ For the strongest setup, pin the exact commit instead of a tag: `github:divin-d1
 
 The push mode only protects repositories that contain the workflow. The sweep covers everything an account or organisation owns, every 10 minutes, including repositories nobody remembered to set up. It is also the safety net if a push event is missed.
 
-Add an owner to `GUARD_OWNERS` and every repository it has, including ones created later, is covered on the next run. No file is needed in each repository. The sweep runs in a public repository, so its GitHub Actions minutes are free even when the repositories it protects are private.
+Every repository of the owners you list, including ones created later, is covered on the next run. No file is needed in each repository. The sweep runs in a public repository, so its GitHub Actions minutes are free even when the repositories it protects are private.
 
-1. Fork this repository (or create your own public repository with the `sweep` workflow).
-2. Create a **private** repository for state and reports, for example `your-name/guard-state`.
-3. Create the token:
-   - **One owner:** a fine-grained token for that owner, all repositories, with **Contents**, **Workflows**, **Issues** and **Pull requests** read/write.
-   - **Several owners** (your account and organisations): fine-grained tokens are limited to one owner. Either make one fine-grained token per owner (recommended: each token reaches less) or one classic token with the `repo` and `workflow` scopes. Organisations may need to allow or approve the token type (and authorise it for SSO if they use it).
-   - The account that owns the token must have write access to every repository it protects.
-4. In the fork, Settings → Secrets and variables → Actions: secret `GUARD_TOKEN` (the token of the owner of the state repository, or the classic token); with one token per owner, also the secret `GUARD_TOKENS` with one line per other owner, like `your-org=github_pat_…`; variables `GUARD_OWNERS` (for example `your-name,your-org`), `GUARD_STATE_REPO` (for example `your-name/guard-state`) and `GUARD_DRY_RUN` = `true`.
-5. Actions → sweep → **Run workflow**. With `GUARD_DRY_RUN` on, nothing changes; read `dry-run-report.md` in the state repository: every infected branch and what a real run would do.
-6. Delete the `GUARD_DRY_RUN` variable. The next run (within 10 minutes) acts: branches it saw clean are reset when they get infected; branches that were already infected get a cleaning pull request.
+Each organisation runs its own sweep, with its own token, from its own repository. Never put your token in someone else's repository: whoever controls that repository controls what runs with your token.
+
+1. In your account or organisation, create a **public** repository for the sweep (for example `my-org/polinrider-sweep`; public, so its Actions minutes are free) and a **private** one for state and reports (for example `my-org/polinrider-guard-state`, with a README so it is not empty).
+2. Create a fine-grained token: **Resource owner** your organisation, **All repositories**, with **Contents**, **Workflows**, **Issues** and **Pull requests** read/write. Organisations may need to allow fine-grained tokens first, or approve the token. Save it as the secret `GUARD_TOKEN` in the sweep repository.
+3. Add `.github/workflows/sweep.yml` to the sweep repository:
+
+   ```yaml
+   name: sweep
+   on:
+     schedule:
+       - cron: '*/10 * * * *'
+     workflow_dispatch:
+   permissions:
+     contents: read
+   concurrency: sweep
+   jobs:
+     sweep:
+       runs-on: ubuntu-latest
+       timeout-minutes: 30
+       steps:
+         - uses: divin-d1/polinrider-bot-guard@v0
+           with:
+             mode: sweep
+             owners: my-org
+             state-repo: my-org/polinrider-guard-state
+             token: ${{ secrets.GUARD_TOKEN }}
+             dry-run: 'true'   # remove this line after reading dry-run-report.md
+   ```
+4. Actions → sweep → **Run workflow**. With `dry-run` on, nothing changes; read `dry-run-report.md` in the state repository: every infected branch and what a real run would do.
+5. Remove the `dry-run` line. From the next run, branches it saw clean are reset when they get infected, and branches that were already infected get a cleaning pull request.
+
+Because it uses `@v0`, every new rule and fix reaches you automatically. To protect several accounts you own from one place, list them in `owners` and add the secret `GUARD_TOKENS` with one `owner=token` line per extra owner, passed as `env: { GUARD_TOKENS: ${{ secrets.GUARD_TOKENS }} }` on the step.
 
 Logs print counts only, so the sweep can run in a public repository. Details stay in the private state repository: one summary issue per run lists every cleaning pull request, the infected side branches to delete, and suspicious files to review.
 

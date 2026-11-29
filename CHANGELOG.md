@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0 (2026-11-29)
+- **Sweep mode in the Action** (`mode: sweep`, with `owners`, `state-repo` and `token`). An organisation now protects all its repositories with one workflow file in its own public repository, using its own token, and gets new rules automatically through `@v0`. No fork, and no token in anyone else's repository.
+
 ## 0.3.3 (2026-11-28)
 - Ruleset files to import: `.github/rulesets/protect-main.json` (default branch: pull requests with passing tests only, no force push or deletion) and `.github/rulesets/protect-release-tags.json` (release tags cannot be moved or deleted). This repository uses both.
 - The daily intel update opens a pull request instead of pushing to `main`.
