@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1 (2026-11-29)
+- Sweep errors are explained: the log prints plain-language warnings (for example, a fine-grained token an organisation has not approved yet sees only public repositories), naming only the state repository and HTTP statuses. Dry-run reports list the errors in full.
+
 ## 0.4.0 (2026-11-29)
 - **Sweep mode in the Action** (`mode: sweep`, with `owners`, `state-repo` and `token`). An organisation now protects all its repositories with one workflow file in its own public repository, using its own token, and gets new rules automatically through `@v0`. No fork, and no token in anyone else's repository.
 

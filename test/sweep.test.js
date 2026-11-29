@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseTokens, sweep } from '../src/adapters/sweep.js';
+import { accessHints, parseTokens, sweep } from '../src/adapters/sweep.js';
 import { FakeGitHub, samples } from './fake-github.js';
 
 test('the sweep resets an infected branch to the last clean tip it saw', async () => {
@@ -135,4 +135,17 @@ test('suspicious-only branches are reported once and never changed', async () =>
   gh.refs.set('main', c2);
   await sweep(opts);
   assert.equal(gh.issues.length, 1, 'not repeated while nothing new');
+});
+
+test('access errors are explained in plain words, naming only the state repository', () => {
+  const errors = [
+    'dry-run report: PUT /repos/acme/guard-state/contents/dry-run-report.md -> 404',
+    'acme/secret-repo: GET /repos/acme/secret-repo/branches -> 403',
+  ];
+  const hints = accessHints(errors, 'acme/guard-state').join(' ');
+  assert.match(hints, /Cannot write to the state repository acme\/guard-state/);
+  assert.match(hints, /approved the token/);
+  assert.match(hints, /HTTP 404, 403/);
+  assert.doesNotMatch(hints, /secret-repo/, 'private repository names never reach public logs');
+  assert.deepEqual(accessHints([], 'acme/guard-state'), []);
 });
