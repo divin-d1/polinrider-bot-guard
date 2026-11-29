@@ -31,3 +31,13 @@ jobs:
         uses: ./
         with:
           mode: gate
+      - name: Action sweep mode refuses to run without its settings
+        id: sweep_unconfigured
+        continue-on-error: true
+        uses: ./
+        with:
+          mode: sweep
+      - name: Check the sweep mode failed safely
+        env:
+          OUTCOME: ${{ steps.sweep_unconfigured.outcome }}
+        run: test "$OUTCOME" = failure
