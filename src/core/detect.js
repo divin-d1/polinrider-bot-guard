@@ -24,6 +24,15 @@ const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json']
 const SCRIPT_EXT = new Set(['.bat', '.cmd', '.ps1', '.vbs']);
 const CHAIN_RE = /api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed\.binance\.org|bsc-rpc\.publicnode\.com/;
 const C2_PATH_RE = /\.vercel\.app\/settings\/(mac|linux|win)/;
+// EtherHiding loaders fetch their payload from a blockchain transaction, decode
+// it from hex and run it. Patterns are base64 so this file does not match itself.
+const b64re = (s) => new RegExp(Buffer.from(s, 'base64').toString('utf8'));
+const CHAIN_READ_RE = b64re('ZXRoX2dldFRyYW5zYWN0aW9uQnlIYXNofGdldEFkZHJlc3NUcmFuc2FjdGlvbnN8ZXRoX2dldFN0b3JhZ2VBdHxnZXRUcmFuc2FjdGlvbkluZm9CeUlkfGV0aF9jYWxsXGI=');
+const HEX_DECODE_RE = b64re('ZnJvbWhleFxzKlwofEJ1ZmZlclwuZnJvbVwoW14pXSpbJ1wiXWhleFsnXCJdfGhleFRvU3RyaW5nfGhleFRvVXRmOHx0b1V0ZjhTdHJpbmc=');
+const RUN_CODE_RE = b64re('XGJzdWJwcm9jZXNzXGJ8Y2hpbGRfcHJvY2Vzc3xcYmV2YWxccypcKHxuZXdccytGdW5jdGlvblxzKlwofFxiZXhlY1xzKlwofG9zXC5zeXN0ZW1ccypcKHxcYnNwYXduKFN5bmMpP1xzKlwofGV4ZWNTeW5jXHMqXCg=');
+/** Files that can run code: JavaScript/TypeScript, Python, shell, and extension-less launchers like `init`. */
+const RUNNABLE_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '.sh', '']);
+
 export const MAX_BYTES = 4 * 1024 * 1024;
 
 export const isConfig = (name) =>
@@ -129,6 +138,14 @@ export class Detector {
       for (const p of Object.keys(deps)) if (this.rules.npmPackages.has(p)) hit('PKG-MALWARE', `Known malicious package "${p}".`);
       return out;
     }
+
+    if (
+      RUNNABLE_EXT.has(ext) &&
+      CHAIN_READ_RE.test(text) &&
+      HEX_DECODE_RE.test(text) &&
+      RUN_CODE_RE.test(text)
+    )
+      hit('H-CHAIN-LOADER', 'Runs code fetched from a blockchain transaction (EtherHiding loader).');
 
     const code = CODE_EXT.has(ext) && !/\.min\.js$/.test(name) && name !== 'package-lock.json';
     if (code) {

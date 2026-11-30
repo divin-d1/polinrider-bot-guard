@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseTokens, sweep } from '../src/adapters/sweep.js';
+import { accessHints, parseTokens, sweep } from '../src/adapters/sweep.js';
 import { FakeGitHub, samples } from './fake-github.js';
 
 test('the sweep resets an infected branch to the last clean tip it saw', async () => {
@@ -136,3 +136,35 @@ test('suspicious-only branches are reported once and never changed', async () =>
   await sweep(opts);
   assert.equal(gh.issues.length, 1, 'not repeated while nothing new');
 });
+
+test('access errors are explained in plain words, naming only the state repository', () => {
+  const errors = [
+    'dry-run report: PUT /repos/acme/guard-state/contents/dry-run-report.md -> 404',
+    'acme/secret-repo: GET /repos/acme/secret-repo/branches -> 403',
+  ];
+  const hints = accessHints(errors, 'acme/guard-state').join(' ');
+  assert.match(hints, /Cannot write to the state repository acme\/guard-state/);
+  assert.match(hints, /approved the token/);
+  assert.match(hints, /HTTP 404, 403/);
+  assert.doesNotMatch(hints, /secret-repo/, 'private repository names never reach public logs');
+  assert.deepEqual(accessHints([], 'acme/guard-state'), []);
+});
+
+test('the sweep restores a repair branch that was overwritten after it saw it clean', async () => {
+  const gh = new FakeGitHub();
+  gh.refs.set('main', gh.commit(null, { 'a.js': 'export {};\n' }));
+  const clean = gh.commit(null, { 'a.js': 'export {};\n' }, { message: 'Remove PolinRider malware' });
+  gh.refs.set('guard/repair/main-1234567', clean);
+  const opts = { gh, owners: ['acme'], stateRepo: 'acme/guard-state' };
+  await sweep(opts);
+  const hijacked = gh.commit(null, { 'a.js': 'export {};\n', init: samples.loaderGlobal() }, { message: 'Remove PolinRider malware' });
+  gh.refs.set('guard/repair/main-1234567', hijacked);
+  const run = await sweep(opts);
+  assert.deepEqual(run.errors, []);
+  assert.equal(run.totals.reset, 1);
+  assert.equal(gh.refs.get('guard/repair/main-1234567'), clean);
+  assert.equal(gh.issues.length, 1, 'its own report, naming who pushed');
+  assert.match(gh.issues[0].body, /restored to its clean commit/);
+  assert.match(gh.issues[0].body, /@mallory/);
+});
+

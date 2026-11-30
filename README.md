@@ -33,6 +33,7 @@ PolinRider Bot Guard takes the action for you, within seconds of the push.
 | A push brings malware | Moves the branch back to the commit before the push, exactly as it was. Opens a report. |
 | The branch was already infected before the push (for example the guard was installed after the infection) | Never goes further back, because that would throw away real work. Instead it opens a **pull request that removes the malware** (deletes the planted files, cuts the hidden code out of config files, removes `node init &&` from scripts) and keeps everything else. Opens a report with the link. Cleaning pull requests go to the default and protected branches; infected side branches are listed so you can delete them. |
 | A clean push to a protected branch (e.g. `main`) by someone who is not authorised, or without a verified signature | Moves the pushed commits to `guard/held/<branch>-<id>`, puts the protected branch back, and reports with a link to the held branch. Nothing is lost. |
+| A cleaning or held branch (`guard/…`) is overwritten with malware after the guard made it | Puts back the guard's own clean commit and reports who pushed, so the open pull request is safe again. Guard branches are never repaired or deleted. |
 | Suspicious but not certain code | Reports it (or resets, if you choose). |
 | Everything else | Nothing. |
 
@@ -171,7 +172,7 @@ Use both together.
 PolinRider changes often, so the guard uses two layers. Details: [docs/how-it-works.md](docs/how-it-works.md).
 
 1. **Signatures** in `rules/`: known code markers, command-server addresses, file names and malicious packages. Literal values are stored in base64 so the rules never trigger other scanners.
-2. **Behaviour checks** that catch new variants without a known sample: code hidden after hundreds of spaces, `node <file> &&` added in front of package scripts, scripts that download and run code, fake font files, VS Code tasks that run on folder open, config files that talk to blockchain nodes, `.gitignore` entries that hide the push script.
+2. **Behaviour checks** that catch new variants without a known sample: code hidden after hundreds of spaces, `node <file> &&` added in front of package scripts, scripts that download and run code, fake font files, VS Code tasks that run on folder open, config files that talk to blockchain nodes, scripts in any language (JavaScript, Python, shell) that run code read from a blockchain transaction, `.gitignore` entries that hide the push script.
 
 **Every file, the first time.** The first time the guard sees a branch (and while a branch is known to be infected) it downloads the commit as one archive and checks every file in memory; after that, a push is checked by reading the files it changed and the files PolinRider targets. Nothing is cloned to disk or run.
 

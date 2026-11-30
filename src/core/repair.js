@@ -139,6 +139,12 @@ export async function planRepair(findings, read, detector, ignorePaths = []) {
       manual.push(`\`${path}\`: workflow files are not changed automatically; fix it by hand`);
       continue;
     }
+    if (fs.some((f) => f.rule === 'H-CHAIN-LOADER')) {
+      // A loader spans a whole block (and is often imported elsewhere); editing it
+      // line by line could leave it half-working. Listed for a person to remove.
+      manual.push(`\`${path}\`: runs code fetched from a blockchain transaction; remove the loader and anything importing it by hand`);
+      continue;
+    }
     if (fs.some((f) => DELETE_RULES.test(f.rule))) {
       changes.push({ path, content: null, fixed: ['deleted (malware file)'] });
       continue;

@@ -55,7 +55,17 @@ export async function handlePush(gh, event, { detector = new Detector(), dryRun 
   let repair = null;
 
   if (decision.action === 'reset' && isGuardBranch(branch)) {
-    did = 'This is a guard branch; it is never changed automatically. Check it by hand.';
+    // A guard branch (cleaning or held commits) overwritten with malware goes
+    // back to the commit before the push when that one is clean; it is never
+    // repaired or deleted.
+    const target = await fix.cleanTarget(scanner, owner, repo, since, { depth: 0, ignorePaths: settings.ignorePaths });
+    if (target) {
+      discarded = await commitsBetween(gh, owner, repo, target, after);
+      await fix.reset(owner, repo, branch, target);
+      did = `Guard branch was overwritten with malware; restored to its clean commit \`${target}\`. Check the pull request before merging.`;
+    } else {
+      did = 'This guard branch has no clean commit to go back to; it is never repaired or deleted automatically. Close its pull request and check it by hand.';
+    }
   } else if (decision.action === 'reset') {
     // Go back only to the commit before this push: if that one is infected too,
     // the infection is older than the push and going further back would throw

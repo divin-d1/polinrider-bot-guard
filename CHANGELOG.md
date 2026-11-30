@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 (2026-11-30)
+- **Hijacked guard branches are restored.** If a cleaning (`guard/repair/*`) or held branch that the guard saw clean is overwritten with malware, push mode and the sweep move it back to the guard's own clean commit and report who pushed. Found in real use: an attacker amended a correct cleaning commit, kept its author and date, and re-injected the payload. Guard branches are still never repaired or deleted.
+- **EtherHiding loaders in any language** (new rule `H-CHAIN-LOADER`): a JavaScript, TypeScript, Python, shell or extension-less file that reads a blockchain transaction, decodes it from hex and runs it. Found in a Python variant that hides in a project's own monitoring script. Cleaning pull requests list such files for a person instead of editing them.
+- New indicator `PR-C2-007`: the dead-drop wallet of that Python variant (any letter case).
+
+## 0.4.1 (2026-11-29)
+- Sweep errors are explained: the log prints plain-language warnings (for example, a fine-grained token an organisation has not approved yet sees only public repositories), naming only the state repository and HTTP statuses. Dry-run reports list the errors in full.
+
 ## 0.4.0 (2026-11-29)
 - **Sweep mode in the Action** (`mode: sweep`, with `owners`, `state-repo` and `token`). An organisation now protects all its repositories with one workflow file in its own public repository, using its own token, and gets new rules automatically through `@v0`. No fork, and no token in anyone else's repository.
 

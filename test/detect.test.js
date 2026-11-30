@@ -74,3 +74,14 @@ test('detection is strict: a known string in any code file counts, short line or
   assert.ok(isInfected(content('src/routes/auth.js', `export const r = 1;\n${samples.loaderGlobal()}\n`)));
   assert.match(content('src/x.js', tool)[0].message, /ignorePaths/, 'the report says how to skip your own tools');
 });
+
+test('EtherHiding loaders: a script that runs code read from a blockchain transaction', () => {
+  const loader = content('ops/security/utils/clients.py', samples.pythonChainLoader());
+  assert.ok(loader.some((f) => f.rule === 'H-CHAIN-LOADER' && f.confidence === 'high'));
+  assert.ok(isInfected(content('init', samples.pythonChainLoader())), 'extension-less launchers too');
+  assert.ok(!isInfected(content('src/wallet.ts', samples.dappRead())), 'reading the chain without running code is fine');
+  assert.ok(!isInfected(content('docs/incident.md', samples.pythonChainLoader())), 'documents are not code');
+  assert.ok(isInfected(content('ops/monitor.py', `ADDR = "${samples.dropWallet()}"\n`)), 'the known wallet');
+  assert.ok(isInfected(content('ops/monitor.py', `ADDR = "${samples.dropWallet().toLowerCase()}"\n`)), 'in any letter case');
+});
+

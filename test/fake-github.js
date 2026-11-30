@@ -251,5 +251,11 @@ export function makeTarGz(files, top = 'acme-app-1234567') {
 export const samples = {
   loaderGlobal: () => Buffer.from('Z2xvYmFsWychJ10=', 'base64').toString('utf8') + "='8-&&';",
   v1Marker: () => Buffer.from('cm1jZWolb3RiJQ==', 'base64').toString('utf8'),
+  /** Harmless Python shaped like the EtherHiding dropper: reads a transaction, hex-decodes it, runs it. */
+  pythonChainLoader: () => Buffer.from('aW1wb3J0IGpzb24sIHN1YnByb2Nlc3MsIHVybGxpYi5yZXF1ZXN0CnR4ID0ganNvbi5sb2FkKHVybGxpYi5yZXF1ZXN0LnVybG9wZW4oJ2h0dHBzOi8vZXhhbXBsZS5pbnZhbGlkL2dldEFkZHJlc3NUcmFuc2FjdGlvbnMveCcpKQpzcmMgPSBieXRlcy5mcm9taGV4KHR4WydpbnB1dCddWzI6XSkuZGVjb2RlKCkKc3VicHJvY2Vzcy5ydW4oWydub2RlJywgJy1lJywgc3JjXSkK', 'base64').toString('utf8'),
+  /** Ordinary dapp code: reads the chain and decodes hex, but runs nothing. */
+  dappRead: () => Buffer.from('Y29uc3QgcmF3ID0gYXdhaXQgcHJvdmlkZXIuc2VuZCgnZXRoX2NhbGwnLCBbY2FsbF0pOwpleHBvcnQgY29uc3QgbGFiZWwgPSBoZXhUb1N0cmluZyhyYXcpOwo=', 'base64').toString('utf8'),
+  /** The dead-drop wallet of the Python variant (PR-C2-007). */
+  dropWallet: () => Buffer.from('MHgzYjE1NzQ0MTc1MjRjMTFhNzQwM2M0YjIzMkNBY0JiMzIwQ2NlQkM2', 'base64').toString('utf8'),
   badPackage: () => Buffer.from('dGFpbHdpbmRjc3Mtc3R5bGUtYW5pbWF0ZQ==', 'base64').toString('utf8'),
 };

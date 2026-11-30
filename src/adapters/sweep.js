@@ -105,7 +105,16 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
           let did = 'Reported only (report mode). Nothing was changed.';
           let discarded = [];
           let repair = null;
-          if (settings.mode === 'reset' && !isSelf && !isGuardBranch(b.name)) {
+          const guardBranch = isGuardBranch(b.name);
+          if (settings.mode === 'reset' && !isSelf && guardBranch && previouslyClean) {
+            // A guard branch (cleaning or held commits) that the sweep saw clean
+            // was overwritten with malware: put back the guard's own clean commit,
+            // so the open pull request is safe again. Never repaired or deleted.
+            await fix.reset(owner, r.name, b.name, previouslyClean);
+            did = `Guard branch was overwritten with malware; restored to its clean commit \`${previouslyClean}\`. Check the pull request before merging.`;
+            Object.assign(st, { seen: previouslyClean, infected: false });
+            totals.reset++;
+          } else if (settings.mode === 'reset' && !isSelf && !guardBranch) {
             // Go back only to a tip this sweep saw clean. Without one (first run,
             // old infection) open a cleaning pull request so no work is lost.
             if (!previouslyClean && shouldRepair(settings, b.name, r.default_branch))
@@ -138,8 +147,8 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
             } else {
               did = 'Malware could not be removed automatically from the default branch. Clean it by hand.';
             }
-          } else if (isGuardBranch(b.name)) {
-            did = 'This is a guard branch; it is never changed automatically. Check it by hand.';
+          } else if (guardBranch) {
+            did = 'This guard branch has no clean commit to go back to; it is never repaired or deleted automatically. Close its pull request and check it by hand.';
           } else if (isSelf) {
             did = 'This is the guard repository itself; it is never changed automatically. Fix it by hand.';
           }
@@ -188,7 +197,7 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
   state.lastRun = { at: new Date().toISOString(), totals, errors: errors.slice(0, 50), dryRun };
   if (!dryRun && summary.length)
     await sendReport(gh, stateRepo, renderSummary(summary, detector.rules.version)).catch((e) => errors.push(`summary: ${e.detail ?? e.message}`));
-  if (dryRun) await writeDryRunReport(gh, stateOwner, stateName, totals, plan).catch((e) => errors.push(`dry-run report: ${e.detail ?? e.message}`));
+  if (dryRun) await writeDryRunReport(gh, stateOwner, stateName, totals, plan, errors).catch((e) => errors.push(`dry-run report: ${e.detail ?? e.message}`));
   if (!dryRun) {
     const content = Buffer.from(JSON.stringify(state)).toString('base64');
     await gh.request('PUT', `/repos/${stateOwner}/${stateName}/contents/state.json`, {
@@ -238,7 +247,7 @@ function renderSummary(rows, rulesVersion) {
 }
 
 /** Dry runs change nothing in the scanned repositories; the plan goes to the private state repository. */
-async function writeDryRunReport(gh, owner, repo, totals, plan) {
+async function writeDryRunReport(gh, owner, repo, totals, plan, errors = []) {
   const body = [
     `# Dry run ${new Date().toISOString()}`,
     '',
@@ -248,6 +257,9 @@ async function writeDryRunReport(gh, owner, repo, totals, plan) {
       ? ['| Repository | Branch | Findings | What a real run would do |', '| --- | --- | --- | --- |', ...plan].join('\n')
       : 'No malware found. A real run would change nothing.',
     '',
+    errors.length
+      ? [`## Errors (${errors.length})`, '', ...errors.slice(0, 50).map((e) => `- \`${e}\``), '', accessHints(errors, `${owner}/${repo}`).join('\n'), ''].join('\n')
+      : '',
   ].join('\n');
   const path = `/repos/${owner}/${repo}/contents/dry-run-report.md`;
   const existing = await gh.get(path, { allow404: true });
@@ -256,6 +268,27 @@ async function writeDryRunReport(gh, owner, repo, totals, plan) {
     content: Buffer.from(body).toString('base64'),
     ...(existing?.sha ? { sha: existing.sha } : {}),
   });
+}
+
+/**
+ * Plain-language causes for API errors. Safe for public logs: it names only
+ * the state repository (already in the workflow file) and HTTP statuses.
+ */
+export function accessHints(errors, stateRepo) {
+  const hints = [];
+  const state = errors.filter((e) => e.includes(`/repos/${stateRepo}/`) || e.startsWith('dry-run report:'));
+  if (state.length)
+    hints.push(
+      `Cannot write to the state repository ${stateRepo}. Check that it exists, that the token can access it, ` +
+        'and, for an organisation, that an owner approved the token (organisation Settings → Personal access tokens → Pending requests).',
+    );
+  const statuses = [...new Set(errors.map((e) => e.match(/-> (\d{3})/)?.[1]).filter(Boolean))];
+  if (statuses.some((s) => s === '403' || s === '404'))
+    hints.push(
+      `Some requests were refused (HTTP ${statuses.join(', ')}). A new fine-grained token sees only public repositories until an ` +
+        'organisation owner approves it; it also needs Contents, Workflows, Issues and Pull requests read/write on all repositories.',
+    );
+  return hints;
 }
 
 /** Best effort: the account that last pushed to the branch, from repository activity. */
@@ -303,9 +336,11 @@ if (isMain(import.meta.url)) {
       `sweep: ${totals.repos} repos, ${totals.branches} branches, ${totals.checked} new tips, ${totals.infected} infected, ` +
         `${totals.reset} reset, ${totals.repaired} repair PRs, ${totals.deleted} deleted, ${totals.alerts} reports, ${errors.length} errors (details in the state repository)`,
     );
+    for (const h of accessHints(errors, stateRepo)) console.log(`::warning::${h}`);
     if (errors.length) process.exitCode = 1;
   } catch (e) {
     console.error(`sweep failed: ${e.status ?? ''} ${e.name}`);
+    for (const h of accessHints([`${e.detail ?? ''}`], stateRepo)) console.log(`::warning::${h}`);
     process.exit(1);
   }
 }
