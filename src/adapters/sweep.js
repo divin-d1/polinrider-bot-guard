@@ -105,7 +105,16 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
           let did = 'Reported only (report mode). Nothing was changed.';
           let discarded = [];
           let repair = null;
-          if (settings.mode === 'reset' && !isSelf && !isGuardBranch(b.name)) {
+          const guardBranch = isGuardBranch(b.name);
+          if (settings.mode === 'reset' && !isSelf && guardBranch && previouslyClean) {
+            // A guard branch (cleaning or held commits) that the sweep saw clean
+            // was overwritten with malware: put back the guard's own clean commit,
+            // so the open pull request is safe again. Never repaired or deleted.
+            await fix.reset(owner, r.name, b.name, previouslyClean);
+            did = `Guard branch was overwritten with malware; restored to its clean commit \`${previouslyClean}\`. Check the pull request before merging.`;
+            Object.assign(st, { seen: previouslyClean, infected: false });
+            totals.reset++;
+          } else if (settings.mode === 'reset' && !isSelf && !guardBranch) {
             // Go back only to a tip this sweep saw clean. Without one (first run,
             // old infection) open a cleaning pull request so no work is lost.
             if (!previouslyClean && shouldRepair(settings, b.name, r.default_branch))
@@ -138,8 +147,8 @@ export async function sweep({ gh, ghFor = () => gh, owners, stateRepo, dryRun = 
             } else {
               did = 'Malware could not be removed automatically from the default branch. Clean it by hand.';
             }
-          } else if (isGuardBranch(b.name)) {
-            did = 'This is a guard branch; it is never changed automatically. Check it by hand.';
+          } else if (guardBranch) {
+            did = 'This guard branch has no clean commit to go back to; it is never repaired or deleted automatically. Close its pull request and check it by hand.';
           } else if (isSelf) {
             did = 'This is the guard repository itself; it is never changed automatically. Fix it by hand.';
           }

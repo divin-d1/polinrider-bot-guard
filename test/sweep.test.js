@@ -149,3 +149,22 @@ test('access errors are explained in plain words, naming only the state reposito
   assert.doesNotMatch(hints, /secret-repo/, 'private repository names never reach public logs');
   assert.deepEqual(accessHints([], 'acme/guard-state'), []);
 });
+
+test('the sweep restores a repair branch that was overwritten after it saw it clean', async () => {
+  const gh = new FakeGitHub();
+  gh.refs.set('main', gh.commit(null, { 'a.js': 'export {};\n' }));
+  const clean = gh.commit(null, { 'a.js': 'export {};\n' }, { message: 'Remove PolinRider malware' });
+  gh.refs.set('guard/repair/main-1234567', clean);
+  const opts = { gh, owners: ['acme'], stateRepo: 'acme/guard-state' };
+  await sweep(opts);
+  const hijacked = gh.commit(null, { 'a.js': 'export {};\n', init: samples.loaderGlobal() }, { message: 'Remove PolinRider malware' });
+  gh.refs.set('guard/repair/main-1234567', hijacked);
+  const run = await sweep(opts);
+  assert.deepEqual(run.errors, []);
+  assert.equal(run.totals.reset, 1);
+  assert.equal(gh.refs.get('guard/repair/main-1234567'), clean);
+  assert.equal(gh.issues.length, 1, 'its own report, naming who pushed');
+  assert.match(gh.issues[0].body, /restored to its clean commit/);
+  assert.match(gh.issues[0].body, /@mallory/);
+});
+

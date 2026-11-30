@@ -107,7 +107,7 @@ test('repair can be switched off: an infected side branch is then deleted as bef
   assert.equal(gh.pulls.length, 0);
 });
 
-test('guard branches are never reset, deleted or repaired', async () => {
+test('a guard branch with no clean commit is never reset, deleted or repaired', async () => {
   const gh = new FakeGitHub();
   const c1 = gh.commit(null, { init: samples.loaderGlobal() });
   gh.refs.set('guard/repair/x-1234567', c1);
@@ -170,3 +170,28 @@ test('a security tool listed in ignorePaths is neither flagged nor edited', asyn
   assert.ok(!result.findings.some((f) => f.path.startsWith('scripts/security/')));
   assert.equal(gh.commits.get(gh.refs.get(gh.pulls[0].head)).files['scripts/security/scan.js'], tool);
 });
+
+test('a hijacked repair branch is restored to the guard\'s clean commit on push', async () => {
+  const gh = new FakeGitHub();
+  const clean = gh.commit(null, { 'postcss.config.mjs': 'export default {};\n' }, { message: 'Remove PolinRider malware' });
+  const hijacked = gh.commit(null, { 'postcss.config.mjs': 'export default {};' + '\t'.repeat(200) + 'eval(x)\n', init: samples.loaderGlobal() }, { message: 'Remove PolinRider malware' });
+  gh.refs.set('guard/repair/main-1234567', hijacked);
+  const result = await handlePush(gh, gh.pushEvent('guard/repair/main-1234567', clean, hijacked, 'mallory'));
+  assert.equal(gh.refs.get('guard/repair/main-1234567'), clean);
+  assert.match(result.did, /restored to its clean commit/);
+  assert.equal(gh.pulls.length, 0, 'never repaired');
+  assert.match(gh.issues[0].body, /@mallory/);
+});
+
+test('a loader that runs code from a blockchain transaction is listed for a person, never edited', async () => {
+  const gh = new FakeGitHub();
+  const c1 = gh.commit(null, { init: samples.loaderGlobal() });
+  const c2 = gh.commit(c1, { 'ops/utils/clients.py': samples.pythonChainLoader() });
+  gh.refs.set('main', c2);
+  const result = await handlePush(gh, gh.pushEvent('main', c1, c2));
+  const files = gh.commits.get(gh.refs.get(gh.pulls[0].head)).files;
+  assert.equal(files.init, undefined, 'the rest is still cleaned');
+  assert.equal(files['ops/utils/clients.py'], samples.pythonChainLoader(), 'the Python loader is not edited');
+  assert.ok(result.repair.manual.some((m) => m.includes('clients.py') && m.includes('blockchain')));
+});
+
